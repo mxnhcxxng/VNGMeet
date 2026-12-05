@@ -37,6 +37,7 @@ import {
 import type { ReactNode } from "react";
 import {
   api,
+  DEFAULT_LUNCH_END,
   type CapacitySize,
   type RoomScout as RoomScoutRow,
   type UserProfileOption,
@@ -88,16 +89,17 @@ function timeToMinutes(value: string) {
 }
 
 const LUNCH_START_MIN = 12 * 60;
-const LUNCH_END_MIN = 13 * 60;
+// Lunch ends at the user's Settings choice (profile.lunch_break_end), default
+// DEFAULT_LUNCH_END (13:30).
 
 // With "skip lunch" on, the scout only books blocks that end by 12:00 or start at
-// 13:00 — true when at least one of those halves still fits the duration.
-function lunchSplitFits(start: string, end: string, duration: number) {
+// the lunch end — true when at least one of those halves still fits the duration.
+function lunchSplitFits(start: string, end: string, duration: number, lunchEndMin: number) {
   const s = timeToMinutes(start);
   const e = timeToMinutes(end);
   return (
     Math.min(e, LUNCH_START_MIN) - s >= duration ||
-    e - Math.max(s, LUNCH_END_MIN) >= duration
+    e - Math.max(s, lunchEndMin) >= duration
   );
 }
 
@@ -198,12 +200,14 @@ export function clearRoomScoutCache() {
 export function RoomScout({
   userName,
   userOffice,
+  userLunchEnd,
   officeOptions = [],
   roomThumbnails = [],
   onActiveChange,
 }: {
   userName?: string;
   userOffice?: string;
+  userLunchEnd?: string;
   officeOptions?: UserProfileOption[];
   roomThumbnails?: string[];
   onActiveChange?: (active: boolean) => void;
@@ -309,6 +313,7 @@ export function RoomScout({
                 scout={activeScout}
                 userName={userName}
                 userOffice={userOffice}
+                userLunchEnd={userLunchEnd}
                 onSaved={async () => {
                   setEditing(false);
                   await load();
@@ -336,6 +341,7 @@ export function RoomScout({
             <ScoutForm
               userName={userName}
               userOffice={userOffice}
+              userLunchEnd={userLunchEnd}
               onSaved={load}
             />
           )}
@@ -594,6 +600,7 @@ function ScoutFormSkeleton() {
 function ScoutForm({
   userName,
   userOffice,
+  userLunchEnd,
   mode = "create",
   scout,
   onSaved,
@@ -601,6 +608,7 @@ function ScoutForm({
 }: {
   userName?: string;
   userOffice?: string;
+  userLunchEnd?: string;
   mode?: "create" | "edit";
   scout?: RoomScoutRow;
   onSaved: () => void | Promise<void>;
@@ -649,12 +657,18 @@ function ScoutForm({
     }));
   }, [startTime]);
 
+  const lunchEnd = userLunchEnd || DEFAULT_LUNCH_END;
+  const lunchEndMin = timeToMinutes(lunchEnd);
+
   // The lunch-break option is only meaningful when the chosen range actually
-  // overlaps the 12:00-13:00 lunch window; otherwise it's hidden and reset.
+  // overlaps the 12:00-<lunch end> window; otherwise it's hidden and reset.
   const crossesLunch = useMemo(() => {
     if (!startTime || !endTime) return false;
-    return timeToMinutes(startTime) < 13 * 60 && timeToMinutes(endTime) > 12 * 60;
-  }, [startTime, endTime]);
+    return (
+      timeToMinutes(startTime) < lunchEndMin &&
+      timeToMinutes(endTime) > LUNCH_START_MIN
+    );
+  }, [startTime, endTime, lunchEndMin]);
 
   // Auto-check the option as soon as the range crosses lunch (and clear it when
   // it no longer does). Skip the initial run so the seeded value (create: false;
@@ -695,7 +709,7 @@ function ScoutForm({
     }
     // Skipping lunch cuts the range in two; block the scout when neither half can
     // hold the duration, otherwise it would run forever without ever booking.
-    if (ignoreLunch && !lunchSplitFits(startTime, endTime, Number(duration))) {
+    if (ignoreLunch && !lunchSplitFits(startTime, endTime, Number(duration), lunchEndMin)) {
       toast.warning(t("scout.lunchRangeTooShort"));
       return;
     }
@@ -872,7 +886,7 @@ function ScoutForm({
                     <Checkbox.Indicator />
                   </Checkbox.Control>
                   <span className="text-sm font-medium text-default-700">
-                    {t("scout.ignoreLunch")}
+                    {t("scout.ignoreLunch", { end: lunchEnd })}
                   </span>
                 </Checkbox.Content>
               </Checkbox>

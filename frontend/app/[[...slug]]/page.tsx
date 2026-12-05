@@ -28,6 +28,7 @@ import {
 } from "@heroui/react";
 import {
   api,
+  LUNCH_END_OPTIONS,
   type ChatThread,
   type Me,
   type ScheduleResponse,
@@ -553,6 +554,8 @@ function ProfileInfoScreen({
   const [preferredRooms, setPreferredRooms] = useState<string[]>(
     me.profile?.preferred_rooms ?? [],
   );
+  // Required on onboarding and deliberately not pre-filled: the user must pick.
+  const [lunchBreakEnd, setLunchBreakEnd] = useState("");
   const [options, setOptions] = useState<UserProfileOptions | null>(null);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -575,7 +578,7 @@ function ProfileInfoScreen({
     options?.building.filter((item) => item.parentValue === office) ?? [];
   const preferredRoomOptions =
     options?.preferredRooms.filter((item) => item.parentValue === office) ?? [];
-  const canSave = Boolean(office);
+  const canSave = Boolean(office && lunchBreakEnd);
   const { contains } = useFilter({ sensitivity: "base" });
 
   useEffect(() => {
@@ -623,6 +626,7 @@ function ProfileInfoScreen({
         floor: isCampus ? floor : "",
         building: isCampus ? building : "",
         preferred_rooms: preferredRooms,
+        lunch_break_end: lunchBreakEnd,
       });
       onSaved({
         ...me,
@@ -730,6 +734,32 @@ function ProfileInfoScreen({
                   </Select.Popover>
                 </Select>
               </div>
+
+              <Select
+                variant="secondary"
+                fullWidth
+                className="flex flex-col gap-2"
+                placeholder={t("onboarding.chooseLunchBreak")}
+                selectedKey={lunchBreakEnd || null}
+                onSelectionChange={(key) => setLunchBreakEnd((key as string) ?? "")}
+                isRequired
+                isDisabled={optionsLoading}
+              >
+                <Label>{t("settings.lunchBreak")}</Label>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    {LUNCH_END_OPTIONS.map((end) => (
+                      <ListBoxItem key={end} id={end} textValue={`12:00 - ${end}`}>
+                        12:00 - {end}
+                      </ListBoxItem>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
 
               <Autocomplete<UserProfileOption, "multiple">
                 variant="secondary"
@@ -1584,6 +1614,7 @@ export default function Home() {
                   "")
               }
               userOffice={me.profile?.office}
+              userLunchEnd={me.profile?.lunch_break_end}
               officeOptions={profileOptions?.office ?? []}
               roomThumbnails={(data?.rooms ?? [])
                 .map((r) => r.thumbnail_link)

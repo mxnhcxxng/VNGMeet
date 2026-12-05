@@ -114,6 +114,9 @@ const en = {
     "Let the chatbot book a room instantly when you pick one, skipping the in-chat confirmation card.",
   "settings.bookingOn": "ON (Bot will book without confirmation)",
   "settings.bookingOff": "OFF (Bot will always ask for confirmation)",
+  "settings.lunchBreak": "Lunch break",
+  "settings.lunchBreakDesc":
+    "Room Scout won't look for rooms in this time range when enabled",
   "settings.displayPreference": "Display preference",
   "settings.displayPreferenceDesc": "Switch between light and dark modes.",
   "settings.themeSystem": "System preference",
@@ -177,6 +180,7 @@ const en = {
 
   // --- Onboarding (first-time profile setup) ------------------------------
   "onboarding.preferredRoomsPlaceholder": "Choose Prefered Rooms (MAX: 3)",
+  "onboarding.chooseLunchBreak": "Choose lunch break",
   "onboarding.greeting": "Hi, {name}",
   "onboarding.subtitle":
     "Complete your details to get better room recommendations. You can always change it later in Setting",
@@ -351,7 +355,7 @@ const en = {
     "The wider the search time range, the higher the chance of getting a room.",
   "scout.startTime": "Start Time",
   "scout.endTime": "End Time",
-  "scout.ignoreLunch": "Ignore lunch break (12:00-13:00)",
+  "scout.ignoreLunch": "Ignore lunch break (12:00-{end})",
   "scout.duration": "Duration",
   "scout.selectDuration": "Select Duration",
   "scout.capacity": "Capacity",
@@ -828,6 +832,9 @@ const vi: Partial<Record<TranslationKey, string>> = {
     "Cho phép chatbot đặt phòng ngay khi bạn chọn, bỏ qua bước xác nhận trong khung chat.",
   "settings.bookingOn": "BẬT (Bot đặt phòng không cần xác nhận)",
   "settings.bookingOff": "TẮT (Bot luôn hỏi xác nhận)",
+  "settings.lunchBreak": "Giờ nghỉ trưa",
+  "settings.lunchBreakDesc":
+    "Săn phòng sẽ không tìm phòng trong khoảng thời gian này nếu được bật",
   "settings.displayPreference": "Giao diện hiển thị",
   "settings.displayPreferenceDesc": "Chuyển giữa chế độ sáng và tối.",
   "settings.themeSystem": "Theo hệ thống",
@@ -886,6 +893,7 @@ const vi: Partial<Record<TranslationKey, string>> = {
 
   // --- Onboarding (first-time profile setup) ------------------------------
   "onboarding.preferredRoomsPlaceholder": "Chọn phòng yêu thích (TỐI ĐA: 3)",
+  "onboarding.chooseLunchBreak": "Chọn giờ nghỉ trưa",
   "onboarding.greeting": "Xin chào, {name}",
   "onboarding.subtitle":
     "Hoàn tất thông tin để nhận gợi ý phòng phù hợp hơn. Bạn luôn có thể thay đổi sau trong phần Cài đặt.",
@@ -1059,7 +1067,7 @@ const vi: Partial<Record<TranslationKey, string>> = {
     "Khoảng thời gian quét càng rộng thì khả năng đặt được phòng càng cao.",
   "scout.startTime": "Giờ bắt đầu",
   "scout.endTime": "Giờ kết thúc",
-  "scout.ignoreLunch": "Bỏ qua giờ nghỉ trưa (12:00-13:00)",
+  "scout.ignoreLunch": "Bỏ qua giờ nghỉ trưa (12:00-{end})",
   "scout.duration": "Thời lượng",
   "scout.selectDuration": "Chọn thời lượng",
   "scout.capacity": "Sức chứa",

@@ -102,3 +102,5 @@ class UserProfileUpdateRequest(BaseModel):
     book_without_confirmation: bool | None = None
     theme: str | None = None
     language: str | None = None
+    # Giờ kết thúc nghỉ trưa "HH:MM" (nghỉ trưa = 12:00 → giờ này), mặc định 13:30.
+    lunch_break_end: str | None = None

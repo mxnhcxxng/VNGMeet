@@ -51,7 +51,8 @@ class RoomScoutRequest(BaseModel):
     )
     scout_start_time: str | None = None  # "HH:MM"
     scout_end_time: str | None = None  # "HH:MM"
-    # "Bỏ qua giờ nghỉ trưa": true = không đặt phòng vào khung 12:00-13:00.
+    # "Bỏ qua giờ nghỉ trưa": true = không đặt phòng vào khung 12:00-<giờ hết nghỉ
+    # trưa của user> (user_profiles.lunch_break_end, mặc định 13:30).
     ignore_lunch_break: bool = False
     office: str | None = None
 
@@ -175,28 +176,64 @@ def _scout_expiry(
 
 
 LUNCH_START_MIN = 12 * 60  # 12:00
-LUNCH_END_MIN = 13 * 60  # 13:00
+# Giờ kết thúc nghỉ trưa mặc định — mỗi user chỉnh được ở Cài đặt
+# (user_profiles.lunch_break_end).
+DEFAULT_LUNCH_END_MIN = 13 * 60 + 30  # 13:30
 
 
-def _lunch_slots() -> range:
-    """Slot indices covering 12:00-13:00 — [48, 52) at 15-min granularity."""
+def _lunch_end_minutes(value: object) -> int:
+    """Parse a profile's `lunch_break_end` ("HH:MM" or "HH:MM:SS") into minutes,
+    falling back to the 13:30 default when missing or out of range."""
+    minutes = _time_to_minutes(":".join(str(value or "").split(":")[:2]))
+    if minutes is None or minutes <= LUNCH_START_MIN:
+        return DEFAULT_LUNCH_END_MIN
+    return minutes
+
+
+def _lunch_end_by_profile(sb, profile_ids: set[str]) -> dict[str, int]:
+    """profile id -> lunch-break end (minutes). Missing column/profile → default."""
+    ids = [pid for pid in profile_ids if pid]
+    if not ids:
+        return {}
+    try:
+        rows = (
+            sb.table("user_profiles")
+            .select("id, lunch_break_end")
+            .in_("id", ids)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as e:  # noqa: BLE001 - e.g. migration not run yet
+        log.warning("room scout: could not read lunch_break_end: %s", e)
+        return {}
+    return {str(r["id"]): _lunch_end_minutes(r.get("lunch_break_end")) for r in rows}
+
+
+def _lunch_slots(lunch_end_min: int = DEFAULT_LUNCH_END_MIN) -> range:
+    """Slot indices covering 12:00-<lunch end> — [48, 54) for 13:30 at 15-min
+    granularity (a lunch end off the grid rounds up to cover the whole slot)."""
     avail = settings.availability_slot_minutes
-    return range(LUNCH_START_MIN // avail, LUNCH_END_MIN // avail)
+    return range(LUNCH_START_MIN // avail, (lunch_end_min + avail - 1) // avail)
 
 
-def _apply_lunch_break(slots: list, skip_lunch: bool) -> list:
+def _apply_lunch_break(
+    slots: list, skip_lunch: bool, lunch_end_min: int = DEFAULT_LUNCH_END_MIN
+) -> list:
     """Copy of `slots` with the lunch window marked busy when the scout opted to
     skip it.
 
     `ignore_lunch_break` means "bỏ qua giờ nghỉ trưa": the scout must not land on
-    a block that touches 12:00-13:00. Marking those slots busy is enough — both
+    a block that touches 12:00-<lunch end> (the owner's `lunch_break_end`,
+    default 13:30). Marking those slots busy is enough — both
     `_has_free_block` and `_earliest_free_block` only accept all-free runs, so no
     candidate block can span or start inside lunch any more."""
     if not skip_lunch:
         return list(slots)
     blocked = list(slots)
-    for idx in _lunch_slots():
-        blocked[idx] = 1
+    for idx in _lunch_slots(lunch_end_min):
+        if 0 <= idx < len(blocked):
+            blocked[idx] = 1
     return blocked
 
 
@@ -269,6 +306,12 @@ def _available_room_scout_matches(sb, scout: dict, day: str) -> tuple[list[dict]
         return [], start_time, end_time
 
     skip_lunch = bool(scout.get("ignore_lunch_break"))
+    owner_id = str(scout.get("user_id") or "")
+    lunch_end_min = (
+        _lunch_end_by_profile(sb, {owner_id}).get(owner_id, DEFAULT_LUNCH_END_MIN)
+        if skip_lunch
+        else DEFAULT_LUNCH_END_MIN
+    )
 
     cache = _read_availability_cache(sb, [r["id"] for r in rooms], [day])
     matches: list[dict] = []
@@ -277,7 +320,7 @@ def _available_room_scout_matches(sb, scout: dict, day: str) -> tuple[list[dict]
         slots = row.get("slots") if row else []
         if len(slots) != availability.SLOTS_PER_DAY:
             continue
-        slots = _apply_lunch_break(slots, skip_lunch)
+        slots = _apply_lunch_break(slots, skip_lunch, lunch_end_min)
         if _has_free_block(slots, scan_start, scan_end, duration_slots):
             matches.append(room)
     return matches, start_time, end_time
@@ -522,6 +565,16 @@ async def process_room_scouts() -> dict:
         if room_id and start_idx is not None and end_idx is not None:
             reserved.get((room_id, day), set()).difference_update(range(start_idx, end_idx))
 
+    # Each owner's lunch-break end (Cài đặt → giờ nghỉ trưa), read once per run.
+    lunch_end_by_profile = _lunch_end_by_profile(
+        sb,
+        {
+            str(s["user_id"])
+            for s in scouts
+            if s.get("user_id") and s.get("ignore_lunch_break")
+        },
+    )
+
     booked = 0
     pending = 0
     errors = 0
@@ -648,6 +701,9 @@ async def process_room_scouts() -> dict:
             rooms = _scout_rooms_in_browse_order(sb, scout)
             cache = _read_availability_cache(sb, [r["id"] for r in rooms], [scout_day]) if rooms else {}
             skip_lunch = bool(scout.get("ignore_lunch_break"))
+            lunch_end_min = lunch_end_by_profile.get(
+                str(user_profile_id or ""), DEFAULT_LUNCH_END_MIN
+            )
             outcome = None
             # Auto-booking acts on cached free/busy without re-checking Graph, so a
             # row it cannot vouch for must be skipped rather than trusted. Length
@@ -675,7 +731,7 @@ async def process_room_scouts() -> dict:
                 if not row_synced_at or row_synced_at < fresh_cutoff:
                     stale_rooms.append(str(room.get("email") or ""))
                     continue
-                slots = _apply_lunch_break(slots, skip_lunch)
+                slots = _apply_lunch_break(slots, skip_lunch, lunch_end_min)
                 block = _earliest_free_block(
                     slots, scan_start, scan_end, duration_slots,
                     reserved.get((room["id"], scout_day), set())

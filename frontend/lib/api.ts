@@ -50,6 +50,11 @@ export type Language = "en" | "vi";
 
 export type UserRole = "admin" | "user";
 
+// Default lunch-break end; lunch runs 12:00 → profile.lunch_break_end.
+export const DEFAULT_LUNCH_END = "13:30";
+// Lunch-break end choices: 12:00-13:00 or 12:00-13:30.
+export const LUNCH_END_OPTIONS = ["13:00", "13:30"];
+
 export interface UserProfile {
   email: string;
   email_username: string;
@@ -61,6 +66,8 @@ export interface UserProfile {
   theme: ThemeMode;
   language: Language;
   role: UserRole;
+  // Lunch break end "HH:MM" — lunch is 12:00 → this time (default 13:30).
+  lunch_break_end?: string;
 }
 
 export interface UserProfileOption {
@@ -506,6 +513,7 @@ export const api = {
       book_without_confirmation?: boolean;
       theme?: ThemeMode;
       language?: Language;
+      lunch_break_end?: string;
     }
   ) =>
     req<{ ok: boolean; profile: UserProfile | null; profileComplete: boolean }>(

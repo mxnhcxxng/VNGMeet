@@ -66,6 +66,14 @@ alter table user_profiles
 -- Access role. 'admin' sees the full assistant reply (including <think> blocks),
 -- 'user' has them hidden in the UI. Role is managed by service_role only; the
 -- client read policy below never lets a user change their own role.
+-- Lunch break end ("giờ nghỉ trưa"): lunch runs 12:00 -> this time. Room Scout's
+-- "Bỏ qua giờ nghỉ trưa" blocks that window. See migrate_user_profile_lunch_break.sql.
+alter table user_profiles add column if not exists lunch_break_end text not null default '13:30';
+alter table user_profiles alter column lunch_break_end set default '13:30';
+update user_profiles set lunch_break_end = '13:30' where lunch_break_end is null;
+alter table user_profiles
+  add constraint user_profiles_lunch_break_end_check
+  check (lunch_break_end in ('13:00', '13:30')) not valid;
 alter table user_profiles add column if not exists role text not null default 'user';
 alter table user_profiles alter column role set default 'user';
 update user_profiles set role = 'user' where role is null;

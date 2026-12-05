@@ -22,6 +22,8 @@ import {
 } from "@heroui/react";
 import {
   api,
+  DEFAULT_LUNCH_END,
+  LUNCH_END_OPTIONS,
   type Language,
   type Me,
   type ThemeMode,
@@ -30,6 +32,9 @@ import {
 } from "@/lib/api";
 import { useLanguage, useTheme } from "@/app/providers";
 import { LANGUAGE_OPTIONS } from "@/lib/i18n";
+
+// "Xác nhận đặt phòng" section is hidden from Settings for now.
+const SHOW_BOOKING_CONFIRMATION = false;
 
 // --- Display preference ------------------------------------------------------
 
@@ -121,6 +126,9 @@ export function SettingsScreen({
   const [bookWithoutConfirmation, setBookWithoutConfirmation] = useState(
     me.profile?.book_without_confirmation ?? false
   );
+  const [lunchBreakEnd, setLunchBreakEnd] = useState(
+    me.profile?.lunch_break_end || DEFAULT_LUNCH_END
+  );
   const [options, setOptions] = useState<UserProfileOptions | null>(null);
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -139,6 +147,7 @@ export function SettingsScreen({
     building: me.profile?.building ?? "",
     preferredRooms: [...(me.profile?.preferred_rooms ?? [])],
     bookWithoutConfirmation: me.profile?.book_without_confirmation ?? false,
+    lunchBreakEnd: me.profile?.lunch_break_end || DEFAULT_LUNCH_END,
     theme: (me.profile?.theme ?? "system") as ThemeMode,
     language: (me.profile?.language ?? "en") as Language,
   });
@@ -162,7 +171,7 @@ export function SettingsScreen({
     options?.building.filter((item) => item.parentValue === office) ?? [];
   const preferredRoomOptions =
     options?.preferredRooms.filter((item) => item.parentValue === office) ?? [];
-  const canSave = Boolean(office);
+  const canSave = Boolean(office && lunchBreakEnd);
   const sortedRooms = (rooms: string[]) => [...rooms].sort().join("|");
   const dirty =
     office !== initial.current.office ||
@@ -170,6 +179,7 @@ export function SettingsScreen({
     (isCampus ? building : "") !== initial.current.building ||
     sortedRooms(preferredRooms) !== sortedRooms(initial.current.preferredRooms) ||
     bookWithoutConfirmation !== initial.current.bookWithoutConfirmation ||
+    lunchBreakEnd !== initial.current.lunchBreakEnd ||
     theme !== initial.current.theme ||
     language !== initial.current.language;
   const { contains } = useFilter({ sensitivity: "base" });
@@ -182,6 +192,7 @@ export function SettingsScreen({
     setBuilding(initial.current.building);
     setPreferredRooms([...initial.current.preferredRooms]);
     setBookWithoutConfirmation(initial.current.bookWithoutConfirmation);
+    setLunchBreakEnd(initial.current.lunchBreakEnd);
     setTheme(initial.current.theme);
     setLanguage(initial.current.language);
     setErr(null);
@@ -250,6 +261,7 @@ export function SettingsScreen({
         building: isCampus ? building : "",
         preferred_rooms: preferredRooms,
         book_without_confirmation: bookWithoutConfirmation,
+        lunch_break_end: lunchBreakEnd,
         theme,
         language,
       });
@@ -260,6 +272,7 @@ export function SettingsScreen({
         building: isCampus ? building : "",
         preferredRooms: [...preferredRooms],
         bookWithoutConfirmation,
+        lunchBreakEnd,
         theme,
         language,
       };
@@ -418,6 +431,33 @@ export function SettingsScreen({
                 </Select>
               </div>
 
+              {/* Lunch break — Room Scout's "skip lunch" avoids 12:00 → this time */}
+              <Select
+                variant="secondary"
+                fullWidth
+                className="flex flex-col gap-2"
+                selectedKey={lunchBreakEnd || null}
+                onSelectionChange={(key) =>
+                  setLunchBreakEnd((key as string) || DEFAULT_LUNCH_END)
+                }
+                isRequired
+              >
+                <Label>{t("settings.lunchBreak")}</Label>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    {LUNCH_END_OPTIONS.map((end) => (
+                      <ListBoxItem key={end} id={end} textValue={`12:00 - ${end}`}>
+                        12:00 - {end}
+                      </ListBoxItem>
+                    ))}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+
               <Autocomplete<UserProfileOption, "multiple">
                 variant="secondary"
                 fullWidth
@@ -514,32 +554,37 @@ export function SettingsScreen({
 
           <div className="h-px w-full bg-[#e9eaeb] dark:bg-[#373a41]" />
 
-          {/* Booking confirmation toggle */}
-          <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-            <SectionLabel
-              title={t("settings.bookingConfirmation")}
-              description={t("settings.bookingConfirmationDesc")}
-            />
-            <div className="flex w-full min-w-0 flex-1 items-center gap-3 sm:min-w-[280px]">
-              <Switch
-                isSelected={bookWithoutConfirmation}
-                onChange={setBookWithoutConfirmation}
-              >
-                <Switch.Content>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                </Switch.Content>
-              </Switch>
-              <span className="text-sm font-medium text-[#18181b] dark:text-[#f7f7f7]">
-                {bookWithoutConfirmation
-                  ? t("settings.bookingOn")
-                  : t("settings.bookingOff")}
-              </span>
+          {/* Booking confirmation toggle — hidden for now; the saved value is
+              still sent unchanged on save. */}
+          {SHOW_BOOKING_CONFIRMATION && (
+            <>
+            <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+              <SectionLabel
+                title={t("settings.bookingConfirmation")}
+                description={t("settings.bookingConfirmationDesc")}
+              />
+              <div className="flex w-full min-w-0 flex-1 items-center gap-3 sm:min-w-[280px]">
+                <Switch
+                  isSelected={bookWithoutConfirmation}
+                  onChange={setBookWithoutConfirmation}
+                >
+                  <Switch.Content>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                  </Switch.Content>
+                </Switch>
+                <span className="text-sm font-medium text-[#18181b] dark:text-[#f7f7f7]">
+                  {bookWithoutConfirmation
+                    ? t("settings.bookingOn")
+                    : t("settings.bookingOff")}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="h-px w-full bg-[#e9eaeb] dark:bg-[#373a41]" />
+            <div className="h-px w-full bg-[#e9eaeb] dark:bg-[#373a41]" />
+            </>
+          )}
 
           {/* Display preference (mock) */}
           <div className="flex flex-wrap items-start gap-x-8 gap-y-4">

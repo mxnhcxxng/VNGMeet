@@ -241,6 +241,23 @@ def _validate_profile_selection(values: dict) -> dict:
     }
 
 
+DEFAULT_LUNCH_BREAK_END = "13:30"
+
+
+LUNCH_BREAK_END_OPTIONS = ("13:00", "13:30")
+
+
+def _normalize_lunch_break_end(value: object) -> str | None:
+    """Normalize "HH:MM" / Postgres "HH:MM:SS" to "HH:MM" when it is one of the
+    allowed lunch ends (12:00-13:00 or 12:00-13:30). Else None."""
+    try:
+        hour, minute = (int(part) for part in str(value).strip().split(":")[:2])
+    except (TypeError, ValueError):
+        return None
+    normalized = f"{hour:02d}:{minute:02d}"
+    return normalized if normalized in LUNCH_BREAK_END_OPTIONS else None
+
+
 def _profile_payload(profile: dict | None, email: str | None = None) -> dict | None:
     if not profile and not email:
         return None
@@ -258,8 +275,16 @@ def _profile_payload(profile: dict | None, email: str | None = None) -> dict | N
         "book_without_confirmation": bool(row.get("book_without_confirmation")),
         "theme": row.get("theme") or "system",
         "language": row.get("language") or "vi",
+        "lunch_break_end": _normalize_lunch_break_end(row.get("lunch_break_end"))
+        or DEFAULT_LUNCH_BREAK_END,
         "role": row.get("role") or "user",
     }
+
+
+_PROFILE_COLUMNS = (
+    "id, email, email_username, phone, office, floor, building, "
+    "preferred_rooms, book_without_confirmation, theme, language, role"
+)
 
 
 def _read_user_profile(profile_id: str | None, email: str | None = None) -> dict | None:
@@ -268,20 +293,22 @@ def _read_user_profile(profile_id: str | None, email: str | None = None) -> dict
     try:
         from .supabase_client import get_supabase
 
-        query = (
-            get_supabase()
-            .table("user_profiles")
-            .select(
-                "id, email, email_username, phone, office, floor, building, "
-                "preferred_rooms, book_without_confirmation, theme, language, role"
-            )
-            .limit(1)
-        )
-        if profile_id:
-            query = query.eq("id", profile_id)
-        else:
-            query = query.eq("email", email)
-        res = query.execute()
+        def run(columns: str):
+            query = get_supabase().table("user_profiles").select(columns).limit(1)
+            if profile_id:
+                query = query.eq("id", profile_id)
+            else:
+                query = query.eq("email", email)
+            return query.execute()
+
+        try:
+            res = run(f"{_PROFILE_COLUMNS}, lunch_break_end")
+        except Exception as e:  # noqa: BLE001
+            # Column added by migrate_user_profile_lunch_break.sql — keep profiles
+            # readable (default 13:30) on a DB where it hasn't run yet.
+            if "lunch_break_end" not in str(e):
+                raise
+            res = run(_PROFILE_COLUMNS)
         return res.data[0] if res.data else None
     except Exception as e:  # noqa: BLE001 - profile reads should not break auth checks
         log.warning("could not read user profile: %s", e)
@@ -604,6 +631,11 @@ def update_my_profile(request: Request, payload: UserProfileUpdateRequest):
         if language not in ("en", "vi"):
             raise HTTPException(400, "Language không hợp lệ.")
         cleaned["language"] = language
+    if payload.lunch_break_end is not None:
+        lunch_end = _normalize_lunch_break_end(payload.lunch_break_end)
+        if not lunch_end:
+            raise HTTPException(400, "Giờ nghỉ trưa không hợp lệ.")
+        cleaned["lunch_break_end"] = lunch_end
 
     profile_id = _upsert_user_profile(claims)
     if not profile_id:
