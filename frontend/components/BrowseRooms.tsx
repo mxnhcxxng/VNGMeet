@@ -1287,7 +1287,13 @@ export function BrowseRooms({
                   slotStartMinutes < windowStartMinutes ||
                   slotEndMinutes > windowEndMinutes;
                 return (
-                  <div key={t} className="grid" style={{ gridTemplateColumns: cols }}>
+                  <div
+                    key={t}
+                    // Half-hour (non-:00) rows draw their top separator dashed so
+                    // whole hours stand out in the grid.
+                    className={`grid ${onHour ? "" : "[&>*]:[border-top-style:dashed]"}`}
+                    style={{ gridTemplateColumns: cols }}
+                  >
                     {/* time label (sticky to the left while scrolling) */}
                     <div
                       className="sticky left-0 z-10 border-r border-[color:var(--separator)] bg-white dark:bg-[#0c0e12]"

@@ -286,7 +286,7 @@ function MapCanvas({
             // The drawings have a white ground; multiply lets the panel's grey
             // show through (Figma: map sits on bg-tertiary). Set here, not on
             // the <img>: the transform makes this layer its own blend group.
-            className="pointer-events-none absolute origin-top-left overflow-hidden mix-blend-multiply"
+            className="pointer-events-none absolute origin-top-left overflow-hidden mix-blend-multiply dark:mix-blend-normal"
             style={{
               left: offsetX,
               top: offsetY,

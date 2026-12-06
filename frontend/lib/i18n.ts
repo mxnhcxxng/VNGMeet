@@ -350,6 +350,7 @@ const en = {
   "scout.office": "Office",
   "scout.selectOffice": "Select Office",
   "scout.date": "Date",
+  "scout.selectDate": "Select Date",
   "scout.scoutRange": "Search time range",
   "scout.scoutRangeHint":
     "The wider the search time range, the higher the chance of getting a room.",
@@ -1062,6 +1063,7 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "scout.office": "Văn phòng",
   "scout.selectOffice": "Chọn văn phòng",
   "scout.date": "Ngày",
+  "scout.selectDate": "Chọn ngày",
   "scout.scoutRange": "Khung giờ tìm phòng",
   "scout.scoutRangeHint":
     "Khoảng thời gian quét càng rộng thì khả năng đặt được phòng càng cao.",

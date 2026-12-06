@@ -137,31 +137,6 @@ function isWeekendHeaderLabel(label: string) {
   );
 }
 
-// Business hours end at 18:00 (the last slot in TIME_OPTIONS). Opening the form
-// after that leaves no bookable slot today, so create-mode defaults roll to the
-// next day and start back at the first slot (09:00).
-function isAfterBusinessHours() {
-  const now = new Date();
-  return now.getHours() * 60 + now.getMinutes() >= 18 * 60;
-}
-
-// Default scout date = today, or tomorrow when opened after business hours.
-function defaultScoutDate() {
-  return localDateAfter(isAfterBusinessHours() ? 1 : 0);
-}
-
-// Default start = the nearest selectable slot at or after the current time.
-// After business hours the date rolls to tomorrow (see defaultScoutDate), so the
-// fallback here is the first slot (09:00) — the start of that next day.
-function defaultStartTime() {
-  const options = TIME_OPTIONS.slice(0, -1);
-  if (options.length === 0) return "";
-  if (isAfterBusinessHours()) return options[0];
-  const now = new Date();
-  const nowMinutes = now.getHours() * 60 + now.getMinutes();
-  return options.find((tm) => timeToMinutes(tm) >= nowMinutes) ?? options[0];
-}
-
 function durationLabel(t: TFunction, minutes: number) {
   const key = DURATION_KEY[String(minutes)];
   return key ? t(key) : t("scout.durFallback", { n: minutes });
@@ -620,8 +595,8 @@ function ScoutForm({
   // In edit mode every field is seeded from the existing scout; in create mode
   // office defaults to the user's profile office.
   const [office, setOffice] = useState(scout?.office || userOffice || "");
-  const [scoutDate, setScoutDate] = useState(() => scout?.scout_date || defaultScoutDate());
-  const [startTime, setStartTime] = useState(() => scout?.scout_start_time || defaultStartTime());
+  const [scoutDate, setScoutDate] = useState(() => scout?.scout_date || "");
+  const [startTime, setStartTime] = useState(() => scout?.scout_start_time || "");
   const [endTime, setEndTime] = useState(scout?.scout_end_time || "");
   const [duration, setDuration] = useState(scout ? String(scout.duration_minutes) : "");
   const [capacities, setCapacities] = useState<CapacitySize[]>(
@@ -778,7 +753,7 @@ function ScoutForm({
             <Label>{t("scout.date")}</Label>
             <DatePicker
               aria-label={t("scout.date")}
-              value={parseDate(scoutDate)}
+              value={scoutDate ? parseDate(scoutDate) : null}
               minValue={parseDate(today)}
               maxValue={parseDate(maxScoutDate)}
               onChange={(value) => {
@@ -790,7 +765,9 @@ function ScoutForm({
                 className="flex min-h-9 w-full items-center gap-2 rounded-field bg-[var(--default)] px-3 py-2 text-sm font-medium text-[var(--foreground)] outline-none transition-colors hover:bg-[var(--default-hover)]"
               >
                 <CalendarIcon width={16} height={16} className="shrink-0 text-default-500" />
-                <span className="flex-1 text-left">{formatDmy(scoutDate)}</span>
+                <span className={`flex-1 text-left ${scoutDate ? "" : "text-[var(--field-placeholder)]"}`}>
+                  {scoutDate ? formatDmy(scoutDate) : t("scout.selectDate")}
+                </span>
               </DatePicker.Trigger>
               <DatePicker.Popover triggerRef={dateTriggerRef} placement="bottom start" className="!max-w-none !min-w-fit w-fit">
                 <Calendar
@@ -958,7 +935,7 @@ function ScoutForm({
             duration-fitting slot, so the note is hidden for them. Otherwise it
             only matters when scouting a day other than today. Mirrors the same
             note on the active ScoutingCard. */}
-        {!autoRefresh && scoutDate !== today && (
+        {!autoRefresh && scoutDate && scoutDate !== today && (
           <div className="flex items-start gap-2 rounded-xl bg-[#fff4ef] p-3 text-sm leading-5 text-[#535862] dark:bg-[#3B1202] dark:text-[#fee7de]">
             <CircleInfo className="mt-0.5 size-4 shrink-0 text-[#F05A22]" />
             <span>{t("scout.endsAtMidnightNote")}</span>
