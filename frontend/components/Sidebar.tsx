@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   EllipsisVertical,
   Pencil,
@@ -217,7 +218,7 @@ function ChatThreadRow({
         </Dropdown>
       )}
 
-      {confirmOpen && (
+      {confirmOpen && typeof document !== "undefined" && createPortal(
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
           onMouseDown={(e) => {
@@ -255,7 +256,8 @@ function ChatThreadRow({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -569,7 +571,7 @@ export function Sidebar({
         </div>
       </div>
 
-      {logoutConfirmOpen && (
+      {logoutConfirmOpen && typeof document !== "undefined" && createPortal(
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
           onMouseDown={(e) => {
@@ -601,7 +603,8 @@ export function Sidebar({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </aside>
     </>
