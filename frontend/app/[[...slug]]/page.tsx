@@ -60,6 +60,7 @@ import {
 } from "@/components/BookingHistory";
 import { RoomScout, clearRoomScoutCache } from "@/components/RoomScout";
 import { RoomWiki } from "@/components/RoomWiki";
+import { prefetchRoomThumbs } from "@/components/RoomThumb";
 import { usePathname } from "next/navigation";
 
 // Keep the browse range aligned with backend availability_days.
@@ -929,6 +930,11 @@ export default function Home() {
   // collapses from two panes to one and the sidebar becomes a drawer.
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [data, setData] = useState<ScheduleResponse | null>(null);
+  // Warm the browser cache with every bookable room's photo once the grid has
+  // loaded, so the booking modal banner appears without a visible load.
+  useEffect(() => {
+    if (data?.rooms) prefetchRoomThumbs(data.rooms.map((r) => r.thumbnail_link));
+  }, [data?.rooms]);
   const [dayIndex, setDayIndex] = useState(0);
   const [chatThreads, setChatThreads] = useState<ChatThread[]>([]);
   // Drives the sidebar's Recents skeleton: true until the first thread fetch

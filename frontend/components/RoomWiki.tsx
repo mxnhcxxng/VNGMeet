@@ -9,6 +9,7 @@ import { useLanguage, useT } from "@/app/providers";
 import { CAPACITY_RANGE } from "./BookingModal";
 import { CampusMap } from "./CampusMap";
 import { Lightbox } from "./Lightbox";
+import { RoomThumb, prefetchRoomThumbs } from "./RoomThumb";
 
 // Room Wiki only documents Campus rooms (the menu entry is gated to Campus users).
 const WIKI_OFFICE = "campus";
@@ -54,6 +55,7 @@ export function RoomWiki({
       .then(({ rooms }) => {
         directoryCache = rooms;
         setRooms(rooms);
+        prefetchRoomThumbs(rooms.map((r) => r.image));
       })
       .catch(() => {
         if (!directoryCache) setError(true);
@@ -288,12 +290,7 @@ function RoomDetail({
       <BackButton onBack={onBack} />
 
       <div className="relative h-[100px] w-full shrink-0 overflow-hidden rounded-lg bg-default-100">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={room.image || "/default-room-thumbnail.png"}
-          alt={room.name}
-          className="absolute inset-0 h-full w-full object-cover"
-        />
+        <RoomThumb src={room.image} alt={room.name} className="absolute inset-0" />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent from-25% to-black" />
         <div className="absolute inset-x-0 bottom-0 flex flex-col justify-center p-6 text-white">
           <p className="truncate text-2xl font-bold leading-8">

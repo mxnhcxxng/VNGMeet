@@ -24,6 +24,7 @@ import { api, type CapacitySize } from "@/lib/api";
 import { roomFlag } from "@/lib/roomFlags";
 import { useT } from "@/app/providers";
 import { useTokenExpiry } from "./TokenExpiryProvider";
+import { RoomThumb } from "./RoomThumb";
 
 export interface BookingSlot {
   roomEmail: string;
@@ -249,12 +250,7 @@ export function BookingModal({
             thumbnail (meeting_room_metadata.thumbnail_link) with room name, email
             and metadata chips overlaid over a dark gradient for legibility. */}
         <div className="relative h-[160px] w-full shrink-0 overflow-hidden rounded-lg bg-default-100 shadow-lg sm:h-[200px] lg:h-auto lg:min-h-[420px] lg:w-[400px]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={slot.thumbnail || "/default-room-thumbnail.png"}
-            alt={slot.roomName}
-            className="h-full w-full object-cover"
-          />
+          <RoomThumb src={slot.thumbnail} alt={slot.roomName} />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent from-20% to-black/90 lg:from-50%" />
           <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-4 lg:p-6">
             <div className="text-white">

@@ -46,6 +46,7 @@ import { useT } from "@/app/providers";
 import type { TFunction, TranslationKey } from "@/lib/i18n";
 import { BrandIcon } from "./BrandIcon";
 import { useTokenExpiry } from "./TokenExpiryProvider";
+import { RoomThumb } from "./RoomThumb";
 
 const SCOUT_MAX_ADVANCE_DAYS = 14;
 
@@ -1204,8 +1205,7 @@ function ScoutSuccessCard({
     <div className="flex flex-col gap-6">
       {/* Card: 480×600 mockup — image + dark gradients, heading top, room bottom. */}
       <div className="relative h-[600px] w-full overflow-hidden rounded-2xl bg-default-100">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={bg} alt={roomName} className="absolute inset-0 h-full w-full object-cover" />
+        <RoomThumb src={bg} alt={roomName} className="absolute inset-0" />
         <div className="absolute inset-0 bg-gradient-to-b from-transparent from-50% to-black/90" />
 
         {/* Heading (top), over its own dark-to-transparent gradient. */}

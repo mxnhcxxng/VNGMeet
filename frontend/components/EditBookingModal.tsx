@@ -14,6 +14,7 @@ import { api, type Booking } from "@/lib/api";
 import { attendeesToInput } from "@/lib/attendees";
 import { roomFlag } from "@/lib/roomFlags";
 import { useT } from "@/app/providers";
+import { RoomThumb } from "./RoomThumb";
 
 export function EditBookingModal({
   isOpen,
@@ -121,12 +122,7 @@ export function EditBookingModal({
             Thumbnail (meeting_room_metadata.thumbnail_link) with room name +
             email overlaid over a dark gradient for legibility. */}
         <div className="relative h-[160px] w-full shrink-0 overflow-hidden rounded-lg bg-default-100 shadow-lg sm:h-[200px] lg:h-auto lg:min-h-[420px] lg:w-[400px]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={thumbnail || "/default-room-thumbnail.png"}
-            alt={roomName}
-            className="h-full w-full object-cover"
-          />
+          <RoomThumb src={thumbnail} alt={roomName} />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent from-20% to-black/90 lg:from-50%" />
           <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 p-4 text-white lg:p-6">
             <p className="text-xl font-bold leading-7 lg:text-2xl lg:leading-8">
