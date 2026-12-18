@@ -106,19 +106,45 @@ export function TokenExpiryProvider({
   onExpiredRef.current = onExpired;
   useEffect(() => {
     if (expiresAt === null) return;
-    const fire = () => {
+    let cancelled = false;
+    const fire = async () => {
       // Skip if a refresh moved the deadline into the future in the meantime.
       if (expiresAt - Math.floor(Date.now() / 1000) > 0) return;
+      // With a Supabase session, the access token reaching its `exp` is NOT the
+      // session ending: the refresh token is still good. supabase-js pauses its
+      // auto-refresh ticker while the tab is hidden, and timers freeze while the
+      // machine sleeps, so on return this timer fires before the refresh lands.
+      // Ask Supabase directly — getSession() refreshes an expired token — and
+      // only treat it as expired if there's genuinely no session left. (This is
+      // why F5 "fixed" it: reload just ran that refresh.)
+      if (supabase && sessionExpiresAt !== null) {
+        let alive = false;
+        try {
+          const { data } = await supabase.auth.getSession();
+          const exp = data.session?.expires_at ?? null;
+          alive = exp !== null && exp > Math.floor(Date.now() / 1000);
+          if (alive && !cancelled) setSessionExpiresAt(exp);
+        } catch {
+          // Network hiccup right after wake: don't sign the user out over it.
+          alive = true;
+        }
+        if (alive || cancelled) return;
+      }
       onExpiredRef.current?.();
     };
     const msUntil = expiresAt * 1000 - Date.now() + 1000;
     if (msUntil <= 0) {
-      fire();
-      return;
+      void fire();
+      return () => {
+        cancelled = true;
+      };
     }
-    const timer = setTimeout(fire, msUntil);
-    return () => clearTimeout(timer);
-  }, [expiresAt]);
+    const timer = setTimeout(() => void fire(), msUntil);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [expiresAt, sessionExpiresAt]);
 
   const getRemainingSeconds = useCallback(() => {
     if (expiresAt === null) return null;

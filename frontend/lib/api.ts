@@ -8,14 +8,28 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const token = supabase
     ? (await supabase.auth.getSession()).data.session?.access_token
     : undefined;
-  const res = await fetch(`${API_URL}${path}`, {
-    credentials: "include",
-    ...init,
-    headers: {
-      ...(init?.headers ?? {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-  });
+  const send = (bearer: string | undefined) =>
+    fetch(`${API_URL}${path}`, {
+      credentials: "include",
+      ...init,
+      headers: {
+        ...(init?.headers ?? {}),
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      },
+    });
+  let res = await send(token);
+  // A 401 with a Supabase session usually means the access token lapsed just
+  // before (or while) the request went out — e.g. right after the tab was
+  // hidden or the laptop slept, when supabase-js's auto-refresh was paused.
+  // The refresh token is still valid, so refresh once and retry before telling
+  // the caller the session is gone.
+  if (res.status === 401 && supabase && token) {
+    const { data } = await supabase.auth.refreshSession().catch(() => ({
+      data: { session: null },
+    }));
+    const fresh = data.session?.access_token;
+    if (fresh && fresh !== token) res = await send(fresh);
+  }
   if (res.status === 401) {
     throw new Error("UNAUTHENTICATED");
   }
