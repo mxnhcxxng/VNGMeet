@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import re
 import time
 import uuid
@@ -26,6 +27,7 @@ from fastapi import HTTPException, Request
 
 from .config import get_settings
 
+log = logging.getLogger("vngmeet.auth")
 # --- manual-token path (session-scoped) ------------------------------------- #
 # session_id -> Graph access token pasted by the user.
 _MANUAL_TOKENS: dict[str, str] = {}
@@ -333,6 +335,47 @@ def is_zalo_session_request(request) -> bool:
 # --------------------------------------------------------------------------- #
 # Supabase: provider (Graph) refresh-token storage
 # --------------------------------------------------------------------------- #
+# The refresh token is encrypted at rest with the same Fernet key and "fernet:"
+# prefix as the scheduled-booking / pool access tokens
+# (bookings._encrypt_scheduled_graph_token). It is long-lived and carries
+# Calendars.ReadWrite, so a plaintext copy in the DB would let anyone who can
+# read the table act on every linked user's calendar.
+_ENCRYPTED_PREFIX = "fernet:"
+
+
+def _is_encrypted(value: object) -> bool:
+    return str(value or "").strip().startswith(_ENCRYPTED_PREFIX)
+
+
+def _encrypt_refresh_token(refresh_token: str) -> str:
+    # Lazy import: bookings imports this module at load time.
+    from .bookings import _encrypt_scheduled_graph_token
+
+    return _encrypt_scheduled_graph_token(refresh_token.strip())
+
+
+def decrypt_refresh_token(value: object) -> str | None:
+    """Return the plaintext refresh token for a stored `provider_tokens` value.
+
+    Rows written before encryption hold the plain token and are returned as is
+    (the caller re-encrypts them). A value that will not decrypt (key changed)
+    yields None, which callers treat as "not linked" so the user signs in again
+    and the row is overwritten.
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    if not _is_encrypted(raw):
+        return raw
+    from .bookings import _decrypt_scheduled_graph_token
+
+    try:
+        return _decrypt_scheduled_graph_token(raw) or None
+    except RuntimeError as e:
+        log.warning("could not decrypt stored refresh token: %s", e)
+        return None
+
+
 def store_refresh_token(user_id: str, refresh_token: str) -> None:
     from .supabase_client import get_supabase
 
@@ -343,10 +386,59 @@ def store_refresh_token(user_id: str, refresh_token: str) -> None:
     get_supabase().table("provider_tokens").upsert(
         {
             "user_id": user_id,
-            "refresh_token": refresh_token,
+            "refresh_token": _encrypt_refresh_token(refresh_token),
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
     ).execute()
+
+
+def _encrypt_legacy_row(sb, user_id: str, plaintext: str) -> bool:
+    """Replace a plaintext row with its encrypted form. The update only matches
+    while the row is still plaintext, so a token rotated in the meantime (which
+    is already stored encrypted) is never overwritten with the older value.
+    `updated_at` is left alone: this is not a rotation."""
+    res = (
+        sb.table("provider_tokens")
+        .update({"refresh_token": _encrypt_refresh_token(plaintext)})
+        .eq("user_id", user_id)
+        .not_.like("refresh_token", f"{_ENCRYPTED_PREFIX}%")
+        .execute()
+    )
+    return bool(res.data)
+
+
+def encrypt_legacy_refresh_tokens() -> int:
+    """Encrypt every `provider_tokens` row still stored in plaintext. Idempotent;
+    run once at startup. Returns how many rows were encrypted."""
+    from .supabase_client import get_supabase
+
+    sb = get_supabase()
+    encrypted = 0
+    after: str | None = None  # keyset cursor, so a row that fails can't stall the sweep
+    while True:
+        query = (
+            sb.table("provider_tokens")
+            .select("user_id, refresh_token")
+            .not_.like("refresh_token", f"{_ENCRYPTED_PREFIX}%")
+            .order("user_id")
+            .limit(500)
+        )
+        if after:
+            query = query.gt("user_id", after)
+        rows = query.execute().data or []
+        if not rows:
+            return encrypted
+        for row in rows:
+            user_id = str(row.get("user_id"))
+            after = user_id
+            plaintext = str(row.get("refresh_token") or "").strip()
+            if not plaintext:
+                continue
+            try:
+                if _encrypt_legacy_row(sb, user_id, plaintext):
+                    encrypted += 1
+            except Exception as e:  # noqa: BLE001 - keep sweeping the rest
+                log.warning("could not encrypt refresh token for %s: %s", user_id, e)
 
 
 def has_refresh_token(user_id: str) -> bool:
@@ -365,15 +457,23 @@ def has_refresh_token(user_id: str) -> bool:
 def _load_refresh_token(user_id: str) -> str | None:
     from .supabase_client import get_supabase
 
+    sb = get_supabase()
     res = (
-        get_supabase()
-        .table("provider_tokens")
+        sb.table("provider_tokens")
         .select("refresh_token")
         .eq("user_id", user_id)
         .limit(1)
         .execute()
     )
-    return res.data[0]["refresh_token"] if res.data else None
+    stored = res.data[0]["refresh_token"] if res.data else None
+    token = decrypt_refresh_token(stored)
+    if token and not _is_encrypted(stored):
+        # Safety net for rows the startup sweep has not reached yet.
+        try:
+            _encrypt_legacy_row(sb, user_id, token)
+        except Exception as e:  # noqa: BLE001 - reading the token must still work
+            log.warning("could not encrypt refresh token for %s: %s", user_id, e)
+    return token
 
 
 async def get_graph_token(user_id: str) -> str:

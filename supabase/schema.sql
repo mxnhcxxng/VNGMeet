@@ -2,11 +2,13 @@
 -- Chạy trong Supabase → SQL Editor (hoặc supabase db push nếu dùng CLI).
 
 -- Refresh token Graph cho mỗi user. Không tạo policy → RLS chặn mọi client;
--- chỉ service_role (backend) đọc/ghi được.
+-- chỉ service_role (backend) đọc/ghi được. Lưu dạng mã hoá Fernet ("fernet:..."),
+-- xem migrate_provider_tokens_encrypted.sql.
 create table if not exists provider_tokens (
   user_id uuid primary key references auth.users on delete cascade,
   refresh_token text not null,
-  updated_at timestamptz default now()
+  updated_at timestamptz default now(),
+  constraint provider_tokens_refresh_token_encrypted check (refresh_token like 'fernet:%')
 );
 alter table provider_tokens enable row level security;
 
@@ -127,8 +129,8 @@ on conflict (field, value) do update set
   display_order = excluded.display_order,
   enabled = true;
 
--- Chat thread lưu theo user_profiles.id. Client chỉ thao tác thread của chính mình;
--- backend service_role có thể ghi/đọc toàn bộ khi xử lý chatbot.
+-- Chat thread lưu theo user_profiles.id. Chỉ backend (service_role) ghi; client chỉ
+-- có policy đọc thread của chính mình. Xem migrate_security_rls_hardening.sql.
 create table if not exists thread (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references user_profiles(id) on delete cascade,
@@ -150,44 +152,6 @@ create index if not exists idx_thread_user_updated_at
 alter table thread enable row level security;
 create policy "users can read own threads" on thread
   for select to authenticated
-  using (
-    exists (
-      select 1
-      from user_profiles
-      where user_profiles.id = thread.user_id
-        and user_profiles.auth_user_id = (select auth.uid())
-    )
-  );
-create policy "users can create own threads" on thread
-  for insert to authenticated
-  with check (
-    exists (
-      select 1
-      from user_profiles
-      where user_profiles.id = thread.user_id
-        and user_profiles.auth_user_id = (select auth.uid())
-    )
-  );
-create policy "users can update own threads" on thread
-  for update to authenticated
-  using (
-    exists (
-      select 1
-      from user_profiles
-      where user_profiles.id = thread.user_id
-        and user_profiles.auth_user_id = (select auth.uid())
-    )
-  )
-  with check (
-    exists (
-      select 1
-      from user_profiles
-      where user_profiles.id = thread.user_id
-        and user_profiles.auth_user_id = (select auth.uid())
-    )
-  );
-create policy "users can delete own threads" on thread
-  for delete to authenticated
   using (
     exists (
       select 1
@@ -225,18 +189,6 @@ create policy "users can read own thread messages" on messages
       join user_profiles on user_profiles.id = thread.user_id
       where thread.id = messages.thread_id
         and user_profiles.auth_user_id = (select auth.uid())
-    )
-  );
-create policy "users can create messages in own threads" on messages
-  for insert to authenticated
-  with check (
-    exists (
-      select 1
-      from thread
-      join user_profiles on user_profiles.id = thread.user_id
-      where thread.id = messages.thread_id
-        and user_profiles.auth_user_id = (select auth.uid())
-        and messages.from_user_id = user_profiles.id
     )
   );
 
@@ -414,9 +366,8 @@ alter table room_availability
   add constraint room_availability_slot_attendee_ids_len check (jsonb_array_length(slot_attendee_ids) = 96);
 create index if not exists idx_room_availability_date on room_availability(date);
 alter table room_availability enable row level security;
--- Chỉ user đã đăng nhập đọc được; ghi chỉ qua service_role (backend job).
-create policy "authenticated_can_read_availability" on room_availability
-  for select to authenticated using (true);
+-- Không có policy: chỉ service_role (backend) đọc/ghi. Cột `meetings` chứa subject,
+-- body và email người họp của mọi phòng — backend chỉ trả phần của chính user.
 
 -- Room Scout: user asks the app to watch availability on a selected date and
 -- email them when a room is free for the desired duration/capacity.
@@ -512,9 +463,12 @@ create index if not exists idx_room_scouts_active_expires on room_scouts(status,
 alter table room_scouts enable row level security;
 create policy "users can read own room scouts" on room_scouts
   for select to authenticated using ((select auth.uid()) = auth_user_id);
-create policy "users can stop own room scouts" on room_scouts
-  for update to authenticated using ((select auth.uid()) = auth_user_id)
-  with check ((select auth.uid()) = auth_user_id);
+-- Không có policy update: scheduler tin các cột của scout (user_id,
+-- pending_activity_id, ...), nên chỉ backend được ghi.
+
+-- Client không gọi PostgREST trực tiếp: thu quyền ghi ở mức bảng làm lớp chặn thứ hai.
+revoke insert, update, delete on room_availability, room_scouts, thread, messages
+  from anon, authenticated;
 
 -- Nhật ký xử lý webhook "user.revoke.consent" (Zalo Mini App) — bằng chứng đã xoá
 -- dữ liệu khi user rút lại sự đồng ý. Xem migrate_zalo_user_data_revoke.sql.

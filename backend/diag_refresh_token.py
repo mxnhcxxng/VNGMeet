@@ -16,7 +16,7 @@ import sys
 
 import httpx
 
-from app.auth import decode_jwt_claims
+from app.auth import decode_jwt_claims, decrypt_refresh_token
 from app.config import get_settings
 
 s = get_settings()
@@ -55,9 +55,11 @@ if not rows:
     raise SystemExit(1)
 
 for r in rows:
-    rt = r.get("refresh_token") or ""
+    stored = r.get("refresh_token") or ""
+    rt = decrypt_refresh_token(stored) or ""
     print(
         f"  user_id={str(r.get('user_id'))[:8]}… "
+        f"encrypted={str(stored).startswith('fernet:')!s:5} "
         f"rt_len={len(rt):5} "
         f"updated_at={str(r.get('updated_at'))[:19]}  "
         "(LƯU Ý: updated_at bị đóng băng ở lần INSERT đầu — không phải dấu hiệu rotate)"
@@ -108,9 +110,9 @@ async def try_exchange(user_id: str, refresh_token: str) -> None:
 
 async def main() -> None:
     for r in rows:
-        rt = (r.get("refresh_token") or "").strip()
+        rt = decrypt_refresh_token(r.get("refresh_token")) or ""
         if not rt:
-            print(f"\n[exchange {str(r.get('user_id'))[:8]}…] refresh_token rỗng — bỏ qua")
+            print(f"\n[exchange {str(r.get('user_id'))[:8]}…] refresh_token rỗng / không giải mã được — bỏ qua")
             continue
         await try_exchange(r["user_id"], rt)
 

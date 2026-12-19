@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -33,6 +34,10 @@ from .zalo_webhook import router as zalo_webhook_router
 async def lifespan(app: FastAPI):
     """Start background jobs when their required integrations are configured."""
     scheduler = None
+    encrypt_task = None
+    if settings.supabase_enabled:
+        # Off the request path; idempotent, so every restart is safe.
+        encrypt_task = asyncio.create_task(_safe_encrypt_legacy_refresh_tokens())
     if settings.supabase_enabled and not settings.availability_refresh_disabled:
         from apscheduler.schedulers.asyncio import AsyncIOScheduler
         from apscheduler.triggers.cron import CronTrigger
@@ -168,6 +173,20 @@ async def lifespan(app: FastAPI):
     finally:
         if scheduler:
             scheduler.shutdown(wait=False)
+        if encrypt_task and not encrypt_task.done():
+            encrypt_task.cancel()
+
+
+async def _safe_encrypt_legacy_refresh_tokens() -> None:
+    """Encrypt provider_tokens rows written before refresh tokens were encrypted."""
+    try:
+        from . import auth
+
+        n = await asyncio.to_thread(auth.encrypt_legacy_refresh_tokens)
+        if n:
+            log.warning("encrypted %d legacy plaintext refresh token(s)", n)
+    except Exception as e:  # noqa: BLE001
+        log.exception("encrypt_legacy_refresh_tokens failed: %s", e)
 
 
 def _fire_blackout(job: str) -> bool:
