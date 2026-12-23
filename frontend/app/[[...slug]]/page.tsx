@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -31,6 +32,8 @@ import {
   LUNCH_END_OPTIONS,
   type ChatThread,
   type Me,
+  type RatingState,
+  type Recap,
   type ScheduleResponse,
   type UserProfileOption,
   type UserProfileOptions,
@@ -42,6 +45,7 @@ import { isZaloMiniAppFlow } from "@/lib/zaloReturn";
 import ZaloReturnScreen from "@/components/ZaloReturnScreen";
 import { Sidebar, type View } from "@/components/Sidebar";
 import { AdminDashboard } from "@/components/AdminDashboard";
+import { Recap2026Deck, RecapOverlay } from "@/components/Recap2026";
 import { TokenExpiryProvider } from "@/components/TokenExpiryProvider";
 import { BrowseRooms } from "@/components/BrowseRooms";
 import {
@@ -148,6 +152,10 @@ function parseRoute(pathname: string | null): {
   const view = first ? SEGMENT_TO_VIEW[first] : undefined;
   return { view: view ?? "chat", threadId: null };
 }
+
+// The recap opens over the current view, so /recap is only a link into it.
+const isRecapPath = (pathname: string | null) => pathname === "/recap";
+
 const GRAPH_EXPLORER_URL =
   "https://developer.microsoft.com/en-us/graph/graph-explorer";
 
@@ -926,6 +934,7 @@ export default function Home() {
   const pathname = usePathname();
   const initialRoute = useRef(parseRoute(pathname)).current;
   const [view, setView] = useState<View>(initialRoute.view);
+  const [recapOpen, setRecapOpen] = useState(() => isRecapPath(pathname));
   // Off-canvas sidebar state — only meaningful below `lg`, where the shell
   // collapses from two panes to one and the sidebar becomes a drawer.
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -988,6 +997,10 @@ export default function Home() {
   const handleChatNavigate = (href: string) => {
     const path = href.split(/[?#]/)[0];
     if (!path.startsWith("/")) return;
+    if (isRecapPath(path)) {
+      setRecapOpen(true);
+      return;
+    }
     const { view: nextView, threadId } = parseRoute(path);
     guardNav(() => {
       setActiveThreadId(threadId);
@@ -1011,6 +1024,49 @@ export default function Home() {
   };
   const cancelLeave = () => setPendingNav(null);
   const isAdmin = me?.profile?.role === "admin";
+  // Loaded up front: the recap is only offered to people who have met somewhere
+  // this year. If it can't be loaded, it simply isn't offered.
+  const [recap, setRecap] = useState<Recap | null>(null);
+  const recapOwner = isAdmin ? me?.profile?.email : undefined;
+  useEffect(() => {
+    setRecap(null);
+    if (!recapOwner) return;
+    let active = true;
+    api
+      .recap2026()
+      .then((r) => active && r.bookings > 0 && setRecap(r))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [recapOwner]);
+  // Without it (say, the table is missing) the recap opens without the rating.
+  const [recapRating, setRecapRating] = useState<RatingState | null>(null);
+  const hasRecap = recap !== null;
+  useEffect(() => {
+    setRecapRating(null);
+    if (!hasRecap) return;
+    let active = true;
+    api
+      .rating("recap", "2026")
+      .then((r) => active && setRecapRating(r))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [hasRecap, recapOwner]);
+  const recapRatingProps = useMemo(
+    () =>
+      recapRating && {
+        ...recapRating,
+        save: async (score: number) => {
+          const next = await api.submitRating("recap", "2026", score);
+          setRecapRating(next);
+          return next;
+        },
+      },
+    [recapRating],
+  );
   const canEnterBooking = Boolean(
     me?.authenticated && me.profileComplete !== false,
   );
@@ -1045,6 +1101,7 @@ export default function Home() {
       const next = parseRoute(window.location.pathname);
       setView(next.view);
       setActiveThreadId(next.threadId);
+      setRecapOpen(isRecapPath(window.location.pathname));
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -1544,6 +1601,9 @@ export default function Home() {
         scoutingActive={scoutingActive}
         showRoomWiki={canSeeRoomWiki}
         showDashboard={isAdmin}
+        showRecap={recap !== null}
+        recapOpen={recap !== null && recapOpen}
+        onOpenRecap={() => setRecapOpen(true)}
         chatThreads={chatThreads}
         chatThreadsLoading={chatThreadsLoading}
         activeThreadId={activeThreadId}
@@ -1703,6 +1763,18 @@ export default function Home() {
       </main>
       {sessionExpiredModal}
       {unsavedChangesModal}
+      <RecapOverlay open={recap !== null && recapOpen} onClose={() => setRecapOpen(false)}>
+        {recap && (
+          <Recap2026Deck
+            data={recap}
+            rating={recapRatingProps}
+            name={
+              me.profile?.email_username ||
+              (me.profile?.email ?? me.email ?? me.username ?? "").split("@", 1)[0]
+            }
+          />
+        )}
+      </RecapOverlay>
     </div>
     </TokenExpiryProvider>
   );

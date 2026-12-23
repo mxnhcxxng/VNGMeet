@@ -14,6 +14,7 @@ import {
   ClockArrowRotateLeft,
   Binoculars,
   Compass,
+  Gift,
   TrashBin,
   Xmark,
 } from "@gravity-ui/icons";
@@ -23,6 +24,7 @@ import { useT } from "@/app/providers";
 import { useTokenExpiry } from "./TokenExpiryProvider";
 import { FeedbackModal } from "./FeedbackModal";
 import { BrandIcon } from "./BrandIcon";
+import { recapSeen } from "./Recap2026";
 
 export type View =
   | "browse"
@@ -332,6 +334,9 @@ export function Sidebar({
   onClose,
   showRoomWiki = false,
   showDashboard = false,
+  showRecap = false,
+  recapOpen = false,
+  onOpenRecap,
 }: {
   view: View;
   onChange: (v: View) => void;
@@ -355,6 +360,12 @@ export function Sidebar({
   showRoomWiki?: boolean;
   // Admin dashboard: only for profiles with role "admin" (decided by the page).
   showDashboard?: boolean;
+  // 2026 Recap: admin-only while it is being tried out, and only for people with
+  // at least one meeting this year (decided by the page).
+  showRecap?: boolean;
+  // It opens on an overlay, so it is not a `view`. Desktop only.
+  recapOpen?: boolean;
+  onOpenRecap?: () => void;
 }) {
   const t = useT();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -362,6 +373,14 @@ export function Sidebar({
   const name = display.replace(/@.*/, "");
   const email = display.includes("@") ? display : "";
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  // "New" dot on the recap row until it has been opened once (localStorage).
+  const [recapNew, setRecapNew] = useState(false);
+  useEffect(() => {
+    setRecapNew(!recapSeen());
+  }, []);
+  useEffect(() => {
+    if (recapOpen) setRecapNew(false);
+  }, [recapOpen]);
 
   // Every navigation action doubles as "close the drawer" on mobile; on desktop
   // `onClose` is a no-op because the sidebar is always visible.
@@ -459,6 +478,23 @@ export function Sidebar({
           >
             <Compass width={16} height={16} />
             {t("sidebar.roomWiki")}
+          </button>
+        )}
+        {showRecap && (
+          <button
+            type="button"
+            onClick={navigate(() => onOpenRecap?.())}
+            aria-haspopup="dialog"
+            className={`${ROW} max-lg:hidden ${recapOpen ? ROW_ACTIVE : ROW_HOVER}`}
+          >
+            <Gift width={16} height={16} />
+            {t("sidebar.recap")}
+            {recapNew && (
+              <span className="relative ml-auto flex size-2" aria-label="New">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#f05a22] opacity-75" />
+                <span className="relative inline-flex size-2 rounded-full bg-[#f05a22]" />
+              </span>
+            )}
           </button>
         )}
       </div>

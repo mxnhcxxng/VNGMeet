@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="300" height="300" viewBox="0 0 300 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Favicon 2">
+<g id="Rectangle 1">
+</g>
+<path id="Exclude" d="M156.033 28.3763C164.812 25.2986 174 31.8132 174 41.1156V251.783C174 259.96 166.788 266.26 158.685 265.161L74.6846 253.76C67.9917 252.852 63.0002 247.137 63 240.383V70.5668C63 64.8328 66.6222 59.7237 72.0332 57.8265L156.033 28.3763ZM138 135C132.201 135 127.5 141.716 127.5 150C127.5 158.284 132.201 165 138 165C143.799 165 148.5 158.284 148.5 150C148.5 141.716 143.799 135 138 135Z" fill="#6F6350"/>
+<path id="Vector 2" d="M186 68.9999H223.5C224.328 68.9999 225 69.6714 225 70.4999V240C225 240.828 224.328 241.5 223.5 241.5H186" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" stroke="url(#paint0_linear_709_29614)"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_709_29614" x1="225" y1="155.25" x2="186" y2="155.25" gradientUnits="userSpaceOnUse">
+<stop stop-color="#6F6350"/>
+<stop offset="1" stop-color="#6F6350" stop-opacity="0"/>
+</linearGradient>
+</defs>
+</svg>

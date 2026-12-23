@@ -285,6 +285,52 @@ export interface ChatBookingActionPayload {
 
 export type MinigameKind = "guess" | "recall" | "quiz";
 
+// --- Year recap (backend/app/recap.py) -------------------------------------
+/** Booking style (backend/app/recap.py pick_persona). */
+export type RecapPersonaKey = "principled" | "nomad" | "habit" | "spontaneous" | "loading";
+
+export interface RecapRoom {
+  name: string;
+  flag: string | null;
+  count: number;
+  hours: number;
+  thumbnail: string | null;
+  building: string | null;
+  floor: string | null;
+}
+
+export interface Recap {
+  year: number;
+  /** First 8 characters of the user's profile id. */
+  passportNo: string;
+  /** Last local date counted (today, or Dec 31). */
+  through: string;
+  bookings: number;
+  hours: number;
+  /** Longest run of consecutive weeks with at least one booking. */
+  weekStreak: number;
+  firstBooking: string | null;
+  topRooms: RecapRoom[];
+  passport: {
+    visited: number;
+    total: number;
+    /** Distinct countries among the visited rooms. */
+    countries: number;
+    /** Visited first (by first visit), then the rest by name. */
+    stamps: { name: string; flag: string; visited: boolean; count?: number; firstVisit?: string }[];
+  };
+  persona: RecapPersonaKey;
+  /** Rooms released because nobody checked in, since Sep 2026. */
+  unusedHolds: number;
+}
+
+// --- Ratings (backend/app/ratings.py) --------------------------------------
+/** The caller's latest score for one thing, and how many submissions are left. */
+export interface RatingState {
+  score: number | null;
+  remaining: number;
+}
+
 // --- Admin dashboard (backend/app/admin.py) --------------------------------
 export type AdminLevel = "ok" | "warn" | "down";
 export type AdminBookingType = "instant" | "scheduled" | "scout";
@@ -564,6 +610,12 @@ export const api = {
     req<MinigameLeaderboard>(
       `/api/minigame/leaderboard?game=${game}${attempt ? `&attempt=${attempt}` : ""}`,
     ),
+  // The caller's own 2026 recap (admin-only while it is being tried out).
+  recap2026: () => req<Recap>("/api/recap/2026"),
+  rating: (source: string, ref: string) =>
+    req<RatingState>(`/api/ratings?source=${encodeURIComponent(source)}&ref=${encodeURIComponent(ref)}`),
+  submitRating: (source: string, ref: string, score: number) =>
+    req<RatingState>("/api/ratings", { method: "POST", body: JSON.stringify({ source, ref, score }) }),
   // Admin dashboard (/admin). 403 for anyone whose profile role isn't "admin".
   adminMe: () => req<{ isAdmin: boolean }>("/api/admin/me"),
   adminOverview: (q: { from: string; to: string; gran: AdminGranularity; office?: string | null }) =>

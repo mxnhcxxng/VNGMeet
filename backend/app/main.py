@@ -21,6 +21,8 @@ from .bookings import (
     router as bookings_router,
 )
 from .admin import router as admin_router
+from .ratings import router as ratings_router
+from .recap import router as recap_router
 from .bot import router as bot_router
 from .chat import router as chat_router
 from .minigame import router as minigame_router
@@ -307,6 +309,8 @@ app.include_router(bookings_router)
 app.include_router(bot_router)
 app.include_router(zalo_webhook_router)
 app.include_router(admin_router)
+app.include_router(recap_router)
+app.include_router(ratings_router)
 
 
 @app.get("/api/health")
