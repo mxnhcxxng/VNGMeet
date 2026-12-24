@@ -211,7 +211,13 @@ def _build(profile_id: str) -> dict:
         lambda: sb.table("meeting_room_metadata").select("email, name, building, floor, thumbnail_link").order("email")
     )
     recap = compute_recap(rows=rows, rooms=rooms, today=datetime.now(tz).date(), tz=tz)
-    return {**recap, "passportNo": profile_id[:8].upper()}
+    account = sb.table("user_profiles").select("created_at").eq("id", profile_id).limit(1).execute().data
+    created = _parse_iso_aware(account[0].get("created_at")) if account else None
+    return {
+        **recap,
+        "passportNo": profile_id[:8].upper(),
+        "memberSince": created.astimezone(tz).date().isoformat() if created else None,
+    }
 
 
 @router.get("/api/recap/2026")

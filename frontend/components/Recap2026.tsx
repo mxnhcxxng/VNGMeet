@@ -780,7 +780,7 @@ function IdentitySpread({ data, name, t, f, number }: SpreadProps) {
           </div>
         </div>
         <div className="mt-9 flex">
-          <Field label={t("recap.id.issued")} value={data.firstBooking ? f.passportDate(data.firstBooking) : "—"} />
+          <Field label={t("recap.id.issued")} value={data.memberSince ? f.passportDate(data.memberSince) : "—"} />
           <Field label={t("recap.id.place")} value={t("recap.id.placeValue")} />
         </div>
         <div className="mt-9 flex">

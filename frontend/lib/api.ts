@@ -303,6 +303,8 @@ export interface Recap {
   year: number;
   /** First 8 characters of the user's profile id. */
   passportNo: string;
+  /** Local date the account was created. */
+  memberSince?: string | null;
   /** Last local date counted (today, or Dec 31). */
   through: string;
   bookings: number;
