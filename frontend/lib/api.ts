@@ -615,7 +615,11 @@ export const api = {
   rating: (source: string, ref: string) =>
     req<RatingState>(`/api/ratings?source=${encodeURIComponent(source)}&ref=${encodeURIComponent(ref)}`),
   submitRating: (source: string, ref: string, score: number) =>
-    req<RatingState>("/api/ratings", { method: "POST", body: JSON.stringify({ source, ref, score }) }),
+    req<RatingState>("/api/ratings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source, ref, score }),
+    }),
   // Admin dashboard (/admin). 403 for anyone whose profile role isn't "admin".
   adminMe: () => req<{ isAdmin: boolean }>("/api/admin/me"),
   adminOverview: (q: { from: string; to: string; gran: AdminGranularity; office?: string | null }) =>
