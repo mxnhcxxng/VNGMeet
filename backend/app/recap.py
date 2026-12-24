@@ -1,9 +1,8 @@
 """Year recap (/recap): one user's own room bookings made through VNG Meet.
 
-Only the caller's own `user_activity` rows are read, and only aggregates leave
-the server — no subjects, attendees or other people. While the feature is
-being tried out it is admin-only (`_require_admin`); dropping that call opens
-it to every signed-in user.
+Open to every signed-in user. Only the caller's own `user_activity` rows are
+read, and only aggregates leave the server — no subjects, attendees or other
+people.
 
 A booking "counts" when the room was really held (SUCCESS_STATUSES) and its
 date has come. Rooms Outlook released because nobody checked in
@@ -25,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 
-from .admin import SUCCESS_STATUSES, _fetch_all, _minutes, _require_admin, _sb
+from .admin import SUCCESS_STATUSES, _fetch_all, _minutes, _sb
 from .app_context import log, settings
 from .availability import _parse_iso_aware
 from .profiles import _read_user_profile, _request_identity
@@ -217,8 +216,9 @@ def _build(profile_id: str) -> dict:
 
 @router.get("/api/recap/2026")
 def recap_2026(request: Request):
-    """The caller's own 2026 recap. Admin-only while it is being tried out."""
-    _require_admin(request)
+    """The caller's own 2026 recap."""
+    if not settings.supabase_enabled:
+        raise HTTPException(503, "Supabase is not configured.")
     _, email = _request_identity(request)
     profile = _read_user_profile(None, email) if email else None
     profile_id = (profile or {}).get("id")
@@ -232,7 +232,7 @@ def recap_2026(request: Request):
         payload = _build(profile_id)
     except Exception as e:  # noqa: BLE001 - surface a clean 502 to the page
         log.exception("recap failed")
-        raise HTTPException(502, f"Could not load your recap: {e}") from e
+        raise HTTPException(502, "Could not load your recap.") from e
     with _cache_lock:
         _cache[profile_id] = (time.monotonic(), payload)
     return payload

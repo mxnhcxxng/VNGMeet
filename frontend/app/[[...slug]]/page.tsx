@@ -1024,10 +1024,19 @@ export default function Home() {
   };
   const cancelLeave = () => setPendingNav(null);
   const isAdmin = me?.profile?.role === "admin";
+  // The recap is desktop only (Tailwind lg): smaller screens never load or open it.
+  const [isDesktop, setIsDesktop] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
   // Loaded up front: the recap is only offered to people who have met somewhere
   // this year. If it can't be loaded, it simply isn't offered.
   const [recap, setRecap] = useState<Recap | null>(null);
-  const recapOwner = isAdmin ? me?.profile?.email : undefined;
+  const recapOwner = isDesktop ? me?.profile?.email : undefined;
   useEffect(() => {
     setRecap(null);
     if (!recapOwner) return;
@@ -1763,8 +1772,9 @@ export default function Home() {
       </main>
       {sessionExpiredModal}
       {unsavedChangesModal}
-      <RecapOverlay open={recap !== null && recapOpen} onClose={() => setRecapOpen(false)}>
-        {recap && (
+      {/* Unmounted with the recap itself, so a modal can never outlive it. */}
+      {recap && (
+        <RecapOverlay open={recapOpen} onClose={() => setRecapOpen(false)}>
           <Recap2026Deck
             data={recap}
             rating={recapRatingProps}
@@ -1773,8 +1783,8 @@ export default function Home() {
               (me.profile?.email ?? me.email ?? me.username ?? "").split("@", 1)[0]
             }
           />
-        )}
-      </RecapOverlay>
+        </RecapOverlay>
+      )}
     </div>
     </TokenExpiryProvider>
   );

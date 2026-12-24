@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { createPortal } from "react-dom";
 import {
   EllipsisVertical,
@@ -360,8 +361,8 @@ export function Sidebar({
   showRoomWiki?: boolean;
   // Admin dashboard: only for profiles with role "admin" (decided by the page).
   showDashboard?: boolean;
-  // 2026 Recap: admin-only while it is being tried out, and only for people with
-  // at least one meeting this year (decided by the page).
+  // 2026 Recap: only for people with at least one meeting this year (decided by
+  // the page).
   showRecap?: boolean;
   // It opens on an overlay, so it is not a `view`. Desktop only.
   recapOpen?: boolean;
@@ -373,6 +374,7 @@ export function Sidebar({
   const name = display.replace(/@.*/, "");
   const email = display.includes("@") ? display : "";
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const reducedMotion = useReducedMotion();
   // "New" dot on the recap row until it has been opened once (localStorage).
   const [recapNew, setRecapNew] = useState(false);
   useEffect(() => {
@@ -480,23 +482,36 @@ export function Sidebar({
             {t("sidebar.roomWiki")}
           </button>
         )}
-        {showRecap && (
-          <button
-            type="button"
-            onClick={navigate(() => onOpenRecap?.())}
-            aria-haspopup="dialog"
-            className={`${ROW} max-lg:hidden ${recapOpen ? ROW_ACTIVE : ROW_HOVER}`}
-          >
-            <Gift width={16} height={16} />
-            {t("sidebar.recap")}
-            {recapNew && (
-              <span className="relative ml-auto flex size-2" aria-label="New">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#f05a22] opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-[#f05a22]" />
-              </span>
-            )}
-          </button>
-        )}
+        {/* Known only once the recap has loaded, so it slides in instead of jumping.
+            The margin takes back the list's 2px gap while the row is closed. */}
+        <AnimatePresence initial={false}>
+          {showRecap && (
+            <motion.div
+              key="recap"
+              className="max-lg:hidden"
+              initial={{ height: 0, marginTop: -2, opacity: 0, overflow: "hidden" }}
+              animate={{ height: "auto", marginTop: 0, opacity: 1, transitionEnd: { overflow: "visible" } }}
+              exit={{ height: 0, marginTop: -2, opacity: 0, overflow: "hidden" }}
+              transition={reducedMotion ? { duration: 0 } : { duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+            >
+              <button
+                type="button"
+                onClick={navigate(() => onOpenRecap?.())}
+                aria-haspopup="dialog"
+                className={`${ROW} ${recapOpen ? ROW_ACTIVE : ROW_HOVER}`}
+              >
+                <Gift width={16} height={16} />
+                {t("sidebar.recap")}
+                {recapNew && (
+                  <span className="relative ml-1 flex size-2" aria-label="New">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#f05a22] opacity-75" />
+                    <span className="relative inline-flex size-2 rounded-full bg-[#f05a22]" />
+                  </span>
+                )}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Recents (chat threads) */}

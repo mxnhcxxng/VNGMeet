@@ -610,7 +610,7 @@ export const api = {
     req<MinigameLeaderboard>(
       `/api/minigame/leaderboard?game=${game}${attempt ? `&attempt=${attempt}` : ""}`,
     ),
-  // The caller's own 2026 recap (admin-only while it is being tried out).
+  // The caller's own 2026 recap.
   recap2026: () => req<Recap>("/api/recap/2026"),
   rating: (source: string, ref: string) =>
     req<RatingState>(`/api/ratings?source=${encodeURIComponent(source)}&ref=${encodeURIComponent(ref)}`),

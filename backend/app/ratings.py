@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .admin import _require_admin, _sb
+from .admin import _sb
 from .app_context import log, settings
 from .profiles import _read_user_profile, _request_identity
 
@@ -23,12 +23,11 @@ router = APIRouter()
 class Source:
     refs: frozenset[str]
     max_attempts: int
-    admin_only: bool = False
 
 
 SOURCES = {
-    # Last page of the year recap; admin-only for as long as the recap is.
-    "recap": Source(refs=frozenset({"2026"}), max_attempts=3, admin_only=True),
+    # Last page of the year recap.
+    "recap": Source(refs=frozenset({"2026"}), max_attempts=3),
 }
 
 
@@ -46,8 +45,6 @@ def _authorize(request: Request, source: str, ref: str) -> tuple[str, Source]:
     rules = SOURCES.get(source)
     if rules is None or ref not in rules.refs:
         raise HTTPException(404, "Unknown rating source.")
-    if rules.admin_only:
-        _require_admin(request)
     profile = _read_user_profile(None, email) if email else None
     profile_id = (profile or {}).get("id")
     if not profile_id:
