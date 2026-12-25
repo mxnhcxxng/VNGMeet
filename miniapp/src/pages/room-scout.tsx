@@ -890,8 +890,17 @@ function ScoutingCard({
   async function cancel() {
     setBusy(true);
     try {
-      await api.stopRoomScout(scout.id, "canceled");
-      openSnackbar({ text: t("scout.stopCancelled"), type: "success" });
+      const res = await api.stopRoomScout(scout.id, "canceled");
+      if (res.booking === "cancel_failed") {
+        openSnackbar({ text: t("scout.stopBookingLeft"), type: "error" });
+      } else {
+        openSnackbar({
+          text: t(
+            res.status === "success" ? "scout.stopAlreadyBooked" : "scout.stopCancelled",
+          ),
+          type: "success",
+        });
+      }
       await onChanged();
     } catch (e) {
       openSnackbar({ text: t("scout.stopFailed"), type: "error" });

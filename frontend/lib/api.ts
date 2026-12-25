@@ -683,7 +683,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   stopRoomScout: (id: string, outcome: "canceled" | "success" = "canceled") =>
-    req<{ ok: boolean; status: string }>(
+    req<{ ok: boolean; status: string; booking: "booked" | "canceled" | "cancel_failed" | null }>(
       `/api/room-scouts/${id}?outcome=${outcome}`,
       { method: "DELETE" },
     ),

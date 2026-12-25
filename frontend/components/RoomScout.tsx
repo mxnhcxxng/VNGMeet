@@ -1021,8 +1021,12 @@ function ScoutingCard({
   const stop = async (kind: "cancel") => {
     setBusy(kind);
     try {
-      await api.stopRoomScout(scout.id, "canceled");
-      toast.success(t("scout.stopCancelled"));
+      const res = await api.stopRoomScout(scout.id, "canceled");
+      if (res.booking === "cancel_failed") toast.danger(t("scout.stopBookingLeft"));
+      else
+        toast.success(
+          t(res.status === "success" ? "scout.stopAlreadyBooked" : "scout.stopCancelled"),
+        );
       await onChanged();
     } catch (e: any) {
       toast.danger(t("scout.stopFailed"), { description: e.message });

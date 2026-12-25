@@ -501,6 +501,126 @@ def _declined_slot_map(
     return blocked
 
 
+# Booking statuses that mean the room said yes, whatever happened to it afterwards.
+_HELD_BOOKING_STATUSES = ("success", "ongoing", "finished")
+
+
+def _read_scout_booking(sb, activity_id: str | None) -> dict | None:
+    """The booking row a scout's `pending_activity_id` points at, or None."""
+    if not activity_id:
+        return None
+    rows = (
+        sb.table("user_activity")
+        .select("id, room_email, date, start_time, end_time, status, graph_event_id")
+        .eq("id", activity_id)
+        .limit(1)
+        .execute()
+        .data
+        or []
+    )
+    return rows[0] if rows else None
+
+
+def _release_scout_booking_slots(user_profile_id: str | None, act: dict) -> None:
+    _release_room_availability_owner(
+        user_profile_id, act.get("room_email"), str(act.get("date")),
+        act.get("start_time"), act.get("end_time"),
+    )
+
+
+async def _cancel_scout_booking(
+    sb, token: str | None, user_profile_id: str | None, act: dict
+) -> bool:
+    """Cancel a scout's booking for real: Outlook event, history row, grid slots.
+
+    Returns False, leaving the row "pending", when the event could not be deleted:
+    a row marked canceled over a live event is a room held by nobody we can name.
+    """
+    try:
+        event_id = (act.get("graph_event_id") or "").strip()
+        if event_id:
+            if not token:
+                raise RuntimeError("no Graph token")
+            await graph.delete_event(token, event_id)
+        sb.table("user_activity").update(
+            {"status": "canceled", "note": "canceled_by_user"}
+        ).eq("id", act["id"]).execute()
+    except Exception as e:  # noqa: BLE001 - reported to the caller, retried by the sweep
+        log.warning("could not cancel scout booking %s: %s", act.get("id"), e)
+        return False
+    _release_scout_booking_slots(user_profile_id, act)
+    return True
+
+
+def _mark_scout_booked(sb, scout_id: str, act: dict) -> None:
+    sb.table("room_scouts").update(
+        {
+            "status": "success",
+            "pending_activity_id": None,
+            "booked_room_email": act.get("room_email"),
+            "booked_start_time": act.get("start_time"),
+            "booked_end_time": act.get("end_time"),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+    ).eq("id", scout_id).execute()
+
+
+async def settle_closed_scout_bookings() -> dict:
+    """Keep reading the room's answer for scouts that closed while still waiting.
+
+    process_room_scouts only looks at active scouts, so a booking whose scout
+    expired (or whose cancel failed) before the room answered was never checked
+    again. If the room did accept, the scout becomes "success" so the owner is told
+    they hold a room. Rows still unanswered after their day are closed by
+    availability._close_stale_pending_bookings.
+    """
+    if not settings.supabase_enabled:
+        return {"checked": 0}
+    from .supabase_client import get_supabase
+
+    sb = get_supabase()
+    today = datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
+    scouts = (
+        sb.table("room_scouts")
+        .select("id, user_id, auth_user_id, email, graph_access_token, pending_activity_id")
+        .in_("status", ["canceled", "success"])
+        .not_.is_("pending_activity_id", "null")
+        .gte("scout_date", today)
+        .execute()
+        .data
+        or []
+    )
+    counts = {"checked": len(scouts), "booked": 0, "closed": 0, "pending": 0, "errors": 0}
+    for scout in scouts:
+        try:
+            act = _read_scout_booking(sb, scout["pending_activity_id"])
+            status = act.get("status") if act else None
+            if act and status == "pending":
+                token = await _room_scout_graph_token(scout)
+                await poll_booking_room_response(
+                    token, scout.get("user_id"), scout["email"], act["id"], sb, offsets=(0,)
+                )
+                # Re-read: the sync may also have re-synced an Outlook-side move.
+                act = _read_scout_booking(sb, act["id"]) or act
+                status = act.get("status")
+                if status == "failed":
+                    _release_scout_booking_slots(scout.get("user_id"), act)
+            if status == "pending":
+                counts["pending"] += 1
+            elif status in _HELD_BOOKING_STATUSES:
+                _mark_scout_booked(sb, scout["id"], act)
+                counts["booked"] += 1
+            else:  # declined, canceled or gone
+                sb.table("room_scouts").update({"pending_activity_id": None}).eq(
+                    "id", scout["id"]
+                ).execute()
+                counts["closed"] += 1
+        except Exception as e:  # noqa: BLE001 - one scout must not block others
+            counts["errors"] += 1
+            log.warning("settling closed room scout %s failed: %s", scout["id"], e)
+    return counts
+
+
 async def process_room_scouts() -> dict:
     if not settings.supabase_enabled:
         raise RuntimeError("Supabase not configured; cannot process room scouts.")
@@ -667,7 +787,7 @@ async def process_room_scouts() -> dict:
                              "booked_start_time": act.get("start_time"),
                              "booked_end_time": act.get("end_time"),
                              "last_checked_at": checked_at, "updated_at": checked_at}
-                        ).eq("id", scout_id).execute()
+                        ).eq("id", scout_id).eq("status", "active").execute()
                         booked += 1
                         continue
                     if status == "pending":
@@ -801,9 +921,35 @@ async def process_room_scouts() -> dict:
                     continue
                 _mark_room_availability_owner(user_profile_id, payload)
                 _reserve(room["id"], scout_day, block, block + duration_slots)
-                sb.table("room_scouts").update(
-                    {"pending_activity_id": activity_id}
-                ).eq("id", scout_id).execute()
+                # Link only while the scout is still active. stop_room_scout flips
+                # the status first and then cancels whatever booking is linked, so
+                # if it won the race this update matches nothing and the booking we
+                # just made is ours to undo.
+                linked = (
+                    sb.table("room_scouts")
+                    .update({"pending_activity_id": activity_id})
+                    .eq("id", scout_id)
+                    .eq("status", "active")
+                    .execute()
+                    .data
+                )
+                if not linked:
+                    log.info("room scout %s: stopped mid-booking, undoing it", scout_id)
+                    _unreserve(room["id"], scout_day, block, block + duration_slots)
+                    undone = await _cancel_scout_booking(
+                        sb, token, user_profile_id,
+                        {
+                            "id": activity_id, "graph_event_id": ev.get("id"),
+                            "room_email": room["email"], "date": scout_day,
+                            "start_time": start_label, "end_time": end_label,
+                        },
+                    )
+                    if not undone:  # leave a link for settle_closed_scout_bookings
+                        sb.table("room_scouts").update(
+                            {"pending_activity_id": activity_id}
+                        ).eq("id", scout_id).execute()
+                    outcome = "stopped"
+                    break
 
                 status = await poll_booking_room_response(
                     token, user_profile_id, scout["email"], activity_id, sb,
@@ -816,7 +962,7 @@ async def process_room_scouts() -> dict:
                          "booked_start_time": start_label,
                          "booked_end_time": end_label,
                          "last_checked_at": checked_at, "updated_at": checked_at}
-                    ).eq("id", scout_id).execute()
+                    ).eq("id", scout_id).eq("status", "active").execute()
                     booked += 1
                     outcome = "success"
                     break
@@ -1128,11 +1274,60 @@ async def stop_room_scout(request: Request, scout_id: str, outcome: str = "cance
     status = "success" if outcome == "success" else "canceled"
     from .supabase_client import get_supabase
 
-    now = datetime.now(timezone.utc).isoformat()
-    get_supabase().table("room_scouts").update(
-        {"status": status, "updated_at": now}
-    ).eq("id", scout_id).eq("user_id", user_profile_id).execute()
-    return {"ok": True, "status": status}
+    sb = get_supabase()
+    # Flip the status first, and only from "active": see the link step in
+    # process_room_scouts for why the order matters.
+    stopped = (
+        sb.table("room_scouts")
+        .update({"status": status, "updated_at": datetime.now(timezone.utc).isoformat()})
+        .eq("id", scout_id)
+        .eq("user_id", user_profile_id)
+        .eq("status", "active")
+        .execute()
+        .data
+        or []
+    )
+    if not stopped:
+        # Already closed (it may have just booked a room): report how, change nothing.
+        rows = (
+            sb.table("room_scouts")
+            .select("status")
+            .eq("id", scout_id)
+            .eq("user_id", user_profile_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if not rows:
+            raise HTTPException(404, "Room Scout not found.")
+        return {"ok": True, "status": rows[0]["status"], "booking": None}
+
+    # "success" = the user says they have their room, which may well be this very
+    # booking: leave it alone and let settle_closed_scout_bookings read the answer.
+    act = _read_scout_booking(sb, stopped[0].get("pending_activity_id"))
+    if status == "success" or not act:
+        return {"ok": True, "status": status, "booking": None}
+
+    # The scout had already sent an invite. Ask once whether the room accepted: a
+    # room the user now holds is reported, not silently thrown away.
+    if act.get("status") == "pending" and _token:
+        await poll_booking_room_response(
+            _token, user_profile_id, _email, act["id"], sb, offsets=(0,)
+        )
+        act = _read_scout_booking(sb, act["id"]) or act
+    if act.get("status") in _HELD_BOOKING_STATUSES:
+        _mark_scout_booked(sb, scout_id, act)
+        return {"ok": True, "status": "success", "booking": "booked"}
+    if act.get("status") == "pending":
+        if not await _cancel_scout_booking(sb, _token, user_profile_id, act):
+            return {"ok": True, "status": status, "booking": "cancel_failed"}
+    elif act.get("status") == "failed":
+        _release_scout_booking_slots(user_profile_id, act)
+    sb.table("room_scouts").update({"pending_activity_id": None}).eq(
+        "id", scout_id
+    ).execute()
+    return {"ok": True, "status": status, "booking": "canceled"}
 
 
 @router.post("/api/room-scouts/{scout_id}/acknowledge")

@@ -383,6 +383,10 @@ async def refresh_availability_delegated(token: str) -> dict:
         )
     except Exception as e:  # noqa: BLE001 - history must not break the cache refresh
         log.warning("reconcile_room_usage skipped: %s", e)
+    try:
+        await asyncio.to_thread(_close_stale_pending_bookings, sb, today)
+    except Exception as e:  # noqa: BLE001 - history must not break the cache refresh
+        log.warning("closing stale pending bookings skipped: %s", e)
 
     # Rooms whose batch succeeded but that Graph returned no readable free/busy
     # for. They get NO row this tick, deliberately: a missing/stale row is caught
@@ -660,6 +664,28 @@ def _reconcile_room_usage(
     if counts:
         log.info("reconcile_room_usage applied: %s", counts)
     return counts
+
+
+def _close_stale_pending_bookings(sb, today: date_cls) -> int:
+    """Close bookings still waiting for a room's answer after their day has passed.
+
+    sync_my_calendar only looks from today onwards and _reconcile_room_usage only at
+    accepted rows, so nothing else can ever move these. Scheduled bookings that have
+    not fired (no graph_event_id) are not waiting on a room and are left alone.
+    """
+    closed = (
+        sb.table("user_activity")
+        .update({"status": "canceled", "note": "canceled_unverified"})
+        .eq("status", "pending")
+        .not_.is_("graph_event_id", "null")
+        .lt("date", today.isoformat())
+        .execute()
+        .data
+        or []
+    )
+    if closed:
+        log.info("closed %d stale pending booking(s)", len(closed))
+    return len(closed)
 
 
 def _profile_ids_by_email(sb, emails: set[str]) -> dict[str, str]:

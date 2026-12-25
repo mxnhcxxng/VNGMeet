@@ -208,7 +208,7 @@ export const api = {
 
   // Dừng phiên săn phòng (huỷ). outcome mặc định "canceled".
   stopRoomScout: (id: string, outcome: "canceled" | "success" = "canceled") =>
-    request<{ ok: boolean; status: string }>(
+    request<{ ok: boolean; status: string; booking: "booked" | "canceled" | "cancel_failed" | null }>(
       `/room-scouts/${id}?outcome=${outcome}`,
       { method: "DELETE" },
     ),

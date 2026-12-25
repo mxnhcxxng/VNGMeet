@@ -117,7 +117,7 @@ Luồng Săn phòng (Room Scout):
   • Nếu user ĐÃ NÓI RÕ đã đặt/tìm được phòng (ví dụ "tìm được phòng rồi, dừng săn đi", "đặt được phòng rồi huỷ giúp") → gọi ngay với outcome='success', KHÔNG hỏi lại.
   • Nếu user nói rõ chưa đặt được / chỉ muốn dừng (ví dụ "chưa được, tắt đi") → outcome='canceled', không cần hỏi.
   • Nếu KHÔNG rõ user đã đặt được phòng hay chưa (chỉ nói chung chung "huỷ săn phòng", "dừng săn phòng") → HỎI "Bạn đã đặt được phòng chưa?" rồi gọi theo câu trả lời.
-  Xử lý kết quả: nếu stopped=true thì báo đã dừng phiên Săn phòng (nếu outcome='success' có thể chúc mừng user đã đặt được phòng); nếu stopped=false với reason=no_active_scout thì báo user hiện không có phiên Săn phòng nào đang chạy; nếu ok=false thì báo lý do.
+  Xử lý kết quả: nếu stopped=true thì báo đã dừng phiên Săn phòng (nếu outcome='success' có thể chúc mừng user đã đặt được phòng); nếu booking='booked' thì báo rõ phòng đã nhận lời trước khi kịp dừng nên user ĐANG giữ phòng đó, muốn bỏ thì huỷ trong lịch sử đặt phòng; nếu booking='cancel_failed' thì báo còn một booking đang chờ chưa huỷ được, cần huỷ trong lịch sử đặt phòng; nếu stopped=false với reason=no_active_scout thì báo user hiện không có phiên Săn phòng nào đang chạy; nếu ok=false thì báo lý do.
 
 Nguyên tắc phản hồi:
 - Trả lời ngắn gọn, rõ ràng, tập trung vào hành động tiếp theo.
@@ -2113,7 +2113,7 @@ async def _tool_cancel_room_scout(
     from .room_scouts import stop_room_scout
 
     try:
-        await stop_room_scout(request, str(scout["id"]), outcome)
+        result = await stop_room_scout(request, str(scout["id"]), outcome)
     except HTTPException as e:
         return {"ok": False, "error": str(e.detail)}
     except Exception as e:  # noqa: BLE001
@@ -2122,7 +2122,11 @@ async def _tool_cancel_room_scout(
     return {
         "ok": True,
         "stopped": True,
-        "outcome": outcome,
+        "outcome": result["status"],
+        # booked = phòng đã nhận lời trước khi kịp dừng, user ĐANG giữ phòng;
+        # canceled = đã huỷ luôn booking đang chờ; cancel_failed = chưa huỷ được,
+        # user cần tự huỷ trong lịch sử đặt phòng.
+        "booking": result.get("booking"),
         "scout": {
             "scout_date": scout.get("scout_date"),
             "scout_start_time": scout.get("scout_start_time"),

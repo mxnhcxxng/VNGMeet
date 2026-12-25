@@ -402,6 +402,8 @@ const en = {
   "scout.stopFoundDesc": "Glad you found a room.",
   "scout.stopCancelled": "Room Scout cancelled",
   "scout.stopFailed": "Could not stop Room Scout",
+  "scout.stopAlreadyBooked": "A room had already accepted, so your booking is kept",
+  "scout.stopBookingLeft": "Scouting stopped, but a pending booking couldn't be cancelled. Cancel it in your booking history.",
 
   // --- Browse rooms -------------------------------------------------------
   "browse.capSmall": "Small",
@@ -1177,6 +1179,8 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "scout.stopFoundDesc": "Rất vui vì bạn đã tìm được phòng.",
   "scout.stopCancelled": "Đã hủy Room Scout",
   "scout.stopFailed": "Không thể dừng Room Scout",
+  "scout.stopAlreadyBooked": "Phòng đã nhận lời trước đó nên booking được giữ lại",
+  "scout.stopBookingLeft": "Đã dừng săn phòng nhưng chưa huỷ được booking đang chờ. Hãy huỷ trong lịch sử đặt phòng.",
 
   // --- Browse rooms -------------------------------------------------------
   "browse.capSmall": "Nhỏ",

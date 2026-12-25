@@ -28,7 +28,11 @@ from .chat import router as chat_router
 from .minigame import router as minigame_router
 from .profiles import router as profiles_router
 from .room_resources import router as room_resources_router
-from .room_scouts import process_room_scouts, router as room_scouts_router
+from .room_scouts import (
+    process_room_scouts,
+    router as room_scouts_router,
+    settle_closed_scout_bookings,
+)
 from .zalo_webhook import router as zalo_webhook_router
 
 
@@ -131,6 +135,16 @@ async def lifespan(app: FastAPI):
             max_instances=1,
             coalesce=True,
             misfire_grace_time=55,
+        )
+        # Bookings whose scout closed before the room answered. Every 5 minutes:
+        # nothing is waiting on the result, unlike an active scout.
+        scheduler.add_job(
+            _safe_settle_closed_scout_bookings,
+            CronTrigger(minute="*/5", second=50, timezone=settings.timezone),
+            id="settle_closed_scout_bookings",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=120,
         )
         # Keep every OAuth user's pooled Graph token ahead of its own expiry.
         # Without this the pool is only ever topped up reactively — by a user
@@ -275,6 +289,18 @@ async def _safe_process_room_scouts() -> None:
         log.info("process_room_scouts done: %s", await process_room_scouts())
     except Exception as e:  # noqa: BLE001
         log.exception("process_room_scouts failed: %s", e)
+
+
+async def _safe_settle_closed_scout_bookings() -> None:
+    """Scheduler entry point: room answers for scouts that already closed."""
+    if _fire_blackout("settle_closed_scout_bookings"):
+        return
+    try:
+        log.info(
+            "settle_closed_scout_bookings done: %s", await settle_closed_scout_bookings()
+        )
+    except Exception as e:  # noqa: BLE001
+        log.exception("settle_closed_scout_bookings failed: %s", e)
 
 
 app = FastAPI(title="VNG Meet — Meeting Room Availability", lifespan=lifespan)

@@ -281,6 +281,8 @@ const en = {
   "scout.loadFailed": "Couldn't load scouting",
   "scout.stopCancelled": "Scouting cancelled",
   "scout.stopFailed": "Couldn't stop scouting",
+  "scout.stopAlreadyBooked": "A room had already accepted, so your booking is kept",
+  "scout.stopBookingLeft": "Scouting stopped, but a pending booking couldn't be cancelled. Cancel it in your booking history.",
   "scout.acknowledgeFailed": "Couldn't dismiss",
   // Scouting card
   "scout.scouting": "Scouting",
@@ -571,6 +573,8 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "scout.loadFailed": "Không tải được săn phòng",
   "scout.stopCancelled": "Đã huỷ săn phòng",
   "scout.stopFailed": "Không thể dừng săn phòng",
+  "scout.stopAlreadyBooked": "Phòng đã nhận lời trước đó nên booking được giữ lại",
+  "scout.stopBookingLeft": "Đã dừng săn phòng nhưng chưa huỷ được booking đang chờ. Hãy huỷ trong lịch sử đặt phòng.",
   "scout.acknowledgeFailed": "Không thể đóng thông báo",
   // Thẻ đang săn
   "scout.scouting": "Đang săn phòng",
