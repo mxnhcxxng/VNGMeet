@@ -29,7 +29,7 @@ import {
   Magnifier,
   Pencil,
 } from "@gravity-ui/icons";
-import { api, type Booking } from "@/lib/api";
+import { api, type Booking, type Room } from "@/lib/api";
 import { roomFlag } from "@/lib/roomFlags";
 import { useT } from "@/app/providers";
 import type { TFunction, TranslationKey } from "@/lib/i18n";
@@ -364,8 +364,8 @@ export function BookingHistory() {
     return Number.isInteger(n) && n >= 1 ? n : 1;
   });
 
-  // Room thumbnails (email → thumbnail_link) so the edit card can show the photo.
-  const [roomThumbs, setRoomThumbs] = useState<Record<string, string>>({});
+  // Rooms by email so the edit card can show the photo and room chips.
+  const [roomsByEmail, setRoomsByEmail] = useState<Record<string, Room>>({});
 
   // Row actions.
   const [editing, setEditing] = useState<Booking | null>(null);
@@ -442,16 +442,16 @@ export function BookingHistory() {
     };
   }, [silentRefresh]);
 
-  // Load room thumbnails once so the edit card can render the room photo.
+  // Load rooms once so the edit card can render the room photo and chips.
   useEffect(() => {
     api
       .rooms()
       .then((rooms) => {
-        const map: Record<string, string> = {};
+        const map: Record<string, Room> = {};
         for (const r of rooms) {
-          if (r.thumbnail_link) map[r.email.toLowerCase()] = r.thumbnail_link;
+          map[r.email.toLowerCase()] = r;
         }
-        setRoomThumbs(map);
+        setRoomsByEmail(map);
       })
       .catch(() => {});
   }, []);
@@ -961,7 +961,7 @@ export function BookingHistory() {
       <EditBookingModal
         isOpen={editing !== null}
         booking={editing}
-        thumbnail={editing ? roomThumbs[editing.room_email.toLowerCase()] : undefined}
+        room={editing ? roomsByEmail[editing.room_email.toLowerCase()] : null}
         onClose={() => setEditing(null)}
         onSaved={load}
       />

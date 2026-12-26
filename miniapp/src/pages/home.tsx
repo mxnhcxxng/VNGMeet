@@ -19,6 +19,7 @@ import RoomScout from "@/pages/room-scout";
 import Directions from "@/pages/directions";
 import { useDisplayName } from "@/services/auth";
 import { api, AuthError } from "@/services/api";
+import NoTvIcon from "@/components/no-tv-icon";
 import { roomFlag } from "@/services/room-flags";
 import { openChatbot } from "@/services/chatbot";
 import { useT } from "@/services/settings";
@@ -207,15 +208,23 @@ export default function HomePage({ me }: Props) {
           className="room-card__media"
           style={room.image ? { backgroundImage: `url(${room.image})` } : undefined}
         >
-          {cap && (
+          {(cap || room.has_tv === false) && (
             <div className="room-chips">
-              <span className="room-chip room-chip--onmedia room-chip--cap">
-                <span>
-                  {t(`cap.${cap}` as TranslationKey)} ({CAP_RANGE[cap]}
+              {cap && (
+                <span className="room-chip room-chip--onmedia room-chip--cap">
+                  <span>
+                    {t(`cap.${cap}` as TranslationKey)} ({CAP_RANGE[cap]}
+                  </span>
+                  <PersonFill width={11} height={11} />
+                  <span>)</span>
                 </span>
-                <PersonFill width={11} height={11} />
-                <span>)</span>
-              </span>
+              )}
+              {room.has_tv === false && (
+                <span className="room-chip room-chip--onmedia room-chip--notv">
+                  <NoTvIcon width={12} height={12} />
+                  {t("common.noTv")}
+                </span>
+              )}
             </div>
           )}
         </div>

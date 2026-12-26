@@ -10,6 +10,7 @@ import ArrowShapeTurnUpRight from "@gravity-ui/icons/ArrowShapeTurnUpRight";
 import MapModal from "@/components/map-modal";
 import { officeLabel } from "@/pages/directions";
 import { useSwipeBack } from "@/hooks/use-swipe-back";
+import NoTvIcon from "@/components/no-tv-icon";
 import { roomFlag } from "@/services/room-flags";
 import { composeDirectionsText, shareDirections } from "@/services/share";
 import { useT } from "@/services/settings";
@@ -134,6 +135,12 @@ export default function RoomDirectionDetail({ room, onClose }: Props) {
                   <span>
                     {t(`cap.${cap}` as TranslationKey)} ({CAP_RANGE[cap]})
                   </span>
+                </div>
+              )}
+              {room.has_tv === false && (
+                <div className="mtg-detail__row">
+                  <NoTvIcon width={16} height={16} />
+                  <span>{t("common.noTv")}</span>
                 </div>
               )}
             </div>

@@ -98,7 +98,7 @@ def _rooms_from_metadata() -> list[dict]:
         .table("meeting_room_metadata")
         .select(
             "id, name, email, building, floor, zone, capacity, "
-            "capacity_size, office, thumbnail_link, direction"
+            "capacity_size, office, thumbnail_link, direction, has_tv"
         )
         .eq("in_use", True)
         .execute()
@@ -125,7 +125,7 @@ def _room_metadata() -> dict[str, dict]:
             .table("meeting_room_metadata")
             .select(
                 "email, office, building, floor, zone, capacity, capacity_size, "
-                "thumbnail_link, direction, map_link"
+                "thumbnail_link, direction, map_link, has_tv"
             )
             .execute()
             .data
@@ -519,7 +519,7 @@ async def availability_grid(
             sb.table("meeting_room_metadata")
             .select(
                 "id, name, email, building, floor, zone, capacity, capacity_size, "
-                "office, thumbnail_link, direction"
+                "office, thumbnail_link, direction, has_tv"
             )
             .eq("in_use", True)
             .execute()
@@ -849,7 +849,7 @@ async def free_rooms_today(request: Request):
             sb.table("meeting_room_metadata")
             .select(
                 "id, name, email, building, floor, zone, capacity, "
-                "capacity_size, office, thumbnail_link, direction"
+                "capacity_size, office, thumbnail_link, direction, has_tv"
             )
             .eq("in_use", True)
             .execute()
@@ -910,6 +910,7 @@ async def free_rooms_today(request: Request):
                 "floor": e["room"].get("floor"),
                 "capacity": e["room"].get("capacity"),
                 "capacity_size": e["room"].get("capacity_size"),
+                "has_tv": e["room"].get("has_tv"),
                 "image": e["room"].get("thumbnail_link"),
                 "start_time": _hhmm(e["start_min"]),
                 "end_time": _hhmm(e["start_min"] + duration),
@@ -943,7 +944,7 @@ async def rooms_directory(request: Request):
     sb = get_supabase()
     columns = (
         "name, email, building, floor, zone, capacity, capacity_size, "
-        "office, thumbnail_link, direction, map_link"
+        "office, thumbnail_link, direction, map_link, has_tv"
     )
     table = sb.table("meeting_room_metadata")
     try:
@@ -959,6 +960,7 @@ async def rooms_directory(request: Request):
             "floor": r.get("floor"),
             "capacity": r.get("capacity"),
             "capacity_size": r.get("capacity_size"),
+            "has_tv": r.get("has_tv"),
             "office": r.get("office"),
             "image": r.get("thumbnail_link"),
             "direction": r.get("direction"),

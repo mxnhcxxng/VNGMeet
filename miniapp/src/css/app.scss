@@ -467,6 +467,9 @@ $header-h: calc(44px + var(--zaui-safe-area-inset-top, 0px));
 .room-chip--cap svg {
   flex: none;
 }
+.room-chip--notv {
+  gap: 4px;
+}
 
 // ===================================================================
 // Booking modal (đặt phòng) — trượt từ PHẢI vào (Figma 317-11817)
@@ -1629,6 +1632,16 @@ $header-h: calc(44px + var(--zaui-safe-area-inset-top, 0px));
   font-size: 10px;
   line-height: 12px;
   color: var(--vm-muted);
+}
+// Dòng 3: chỉ có ở phòng không có TV.
+.fr__rhead-notv {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 12px;
+  color: var(--vm-ink);
 }
 // Nhãn giờ — sticky theo chiều ngang.
 .fr__time {

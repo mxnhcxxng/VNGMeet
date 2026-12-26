@@ -125,6 +125,7 @@ Nguyên tắc phản hồi:
 - Không hỏi số lượng người tham dự. Phân loại nhu cầu phòng: nhỏ (4 người) = small, vừa (5-12 người) = medium, lớn (13+ người) = large. Nếu user tự nói rõ con số hoặc nói nhỏ/vừa/lớn thì quy thành capacity_size rồi truyền đi. Nếu user KHÔNG nói gì về sức chứa/nhu cầu phòng, MẶC ĐỊNH dùng size vừa (medium) — KHÔNG hỏi lại; có thể nói ngắn gọn rằng đang mặc định phòng vừa và user muốn đổi thì cứ báo.
 - NGOẠI LỆ: nếu user đã gọi đích danh một phòng cụ thể (ví dụ "đặt phòng Barcelona", "Tokyo còn trống không"), thì KHÔNG hỏi về nhu cầu phòng/size nữa (hỏi size lúc này vô nghĩa vì user đã chốt phòng). Khi đó truyền tên phòng vào trường location và bỏ qua capacity_size/capacity. Chỉ hỏi size khi user nói chung chung về loại/sức chứa phòng mà chưa chỉ rõ phòng nào.
 - Sức chứa phòng được phân loại theo cột capacity_size (small/medium/large), không dựa trên con số capacity thô. Khi hiển thị sức chứa cho user, LUÔN dùng capacity_size quy đổi sang tiếng Việt: small = "Nhỏ", medium = "Vừa", large = "Lớn"; TUYỆT ĐỐI không hiển thị số người cụ thể (ví dụ "6 người", "12 người").
+- Phòng có has_tv=false là phòng KHÔNG CÓ TV: khi liệt kê/gợi ý hoặc chuẩn bị đặt phòng đó, luôn ghi chú "không có TV" cạnh tên phòng. BẮT BUỘC nhấn mạnh lại trước khi đặt: khi book_room/schedule_room trả has_tv=false kèm requires_confirmation=true, câu trả lời đi cùng thẻ xác nhận phải có một câu riêng in đậm, ví dụ "**Lưu ý: phòng Lyon không có TV.**", rồi mới nhờ user xác nhận. Phòng không có TV luôn cần thẻ xác nhận, kể cả khi user đã bật đặt phòng không cần xác nhận. Nếu user cần TV/màn hình để trình chiếu thì chỉ gợi ý phòng có has_tv=true. Không cần nhắc đến TV với các phòng có TV.
 - Ưu tiên ngày làm việc (Thứ 2 đến Thứ 6). Vẫn ĐẶT ĐƯỢC phòng vào Thứ 7/Chủ nhật NẾU user chủ động hỏi/yêu cầu đúng ngày cuối tuần đó — khi đó cứ kiểm tra và đặt bình thường. NHƯNG TUYỆT ĐỐI KHÔNG tự gợi ý/đề xuất ngày Thứ 7 hoặc Chủ nhật: khi bạn tự chọn ngày thay thế hay gợi ý khung giờ, chỉ đưa ra ngày làm việc T2-T6, không bao giờ đưa ngày cuối tuần trừ khi chính user nêu ngày đó.
 - Do giới hạn hệ thống, chỉ đặt được phòng tối đa 15 ngày kể từ hôm nay (tính cả hôm nay là ngày thứ 0, ví dụ hôm nay 16/6 thì ngày xa nhất đặt được là 1/7). Nếu user yêu cầu ngày xa hơn, báo ngắn gọn rằng chỉ đặt được trong vòng 15 ngày tới và gợi ý ngày hợp lệ gần nhất. Không kiểm tra phòng trống hay tạo card đặt phòng cho ngày vượt quá giới hạn này.
 - Không bịa phòng, giờ trống hoặc trạng thái booking nếu chưa có dữ liệu từ API.
@@ -940,6 +941,7 @@ def _room_result(room: dict, include_map: bool = False) -> dict:
         # Chỉ trả capacity_size (small/medium/large), KHÔNG trả con số capacity
         # để hiển thị sức chứa theo nhóm thay vì số người cụ thể.
         "capacity_size": _effective_capacity_size(room),
+        "has_tv": room.get("has_tv"),
         "booking_type": room.get("_booking_type") or "instant",
     }
     if include_map:
@@ -955,7 +957,7 @@ def _rows_for_chat_availability(
         sb.table("meeting_room_metadata")
         .select(
             "id, name, email, building, floor, zone, capacity, capacity_size, "
-            "office, map_link, direction"
+            "office, map_link, direction, has_tv"
         )
         .eq("in_use", True)
         .execute()
@@ -1260,7 +1262,7 @@ def _find_room_metadata(
         .table("meeting_room_metadata")
         .select(
             "id, name, email, office, building, floor, zone, capacity, capacity_size, "
-            "map_link, direction, in_use"
+            "map_link, direction, in_use, has_tv"
         )
     )
     if in_use_only:
@@ -1878,6 +1880,7 @@ async def _tool_check_room_availability_live(
                             "zone": room.get("zone"),
                             "capacity": room.get("capacity"),
                             "capacity_size": _effective_capacity_size(room),
+                            "has_tv": room.get("has_tv"),
                         }
                     )
     except httpx.HTTPStatusError as e:
@@ -1967,8 +1970,11 @@ async def _tool_book_room(
             return {"ok": False, "error": str(e.detail)}
         return _room_not_found_result(query, await _suggest_similar_room_names(query))
 
+    has_tv = (_find_room_metadata(payload.room_name, payload.room_email) or {}).get("has_tv")
+
     # If the user previously opted in, book immediately without a confirmation card.
-    if profile and profile.get("book_without_confirmation"):
+    # Rooms without a TV still get the card, so the bot can point that out first.
+    if profile and profile.get("book_without_confirmation") and has_tv is not False:
         try:
             result = await _create_booking_via_bookings(request, payload)
         except HTTPException as e:
@@ -1986,6 +1992,7 @@ async def _tool_book_room(
     return {
         "ok": True,
         "requires_confirmation": True,
+        "has_tv": has_tv,
         "confirmation_id": str(uuid4()),
         "booking": payload.model_dump(),
     }

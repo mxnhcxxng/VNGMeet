@@ -13,7 +13,8 @@ import {
 } from "@/lib/campusMap";
 import { roomFlag } from "@/lib/roomFlags";
 import { useT } from "@/app/providers";
-import { CAPACITY_RANGE } from "./BookingModal";
+import { CAPACITY_RANGE } from "./RoomBannerChips";
+import { NoTvIcon } from "./NoTvIcon";
 
 // Labels are 24px semibold in the design (at 1:1). On screen they follow the
 // map's scale but never shrink below ~8px text, so they stay readable.
@@ -82,6 +83,14 @@ function RoomLabel({
                   <span className="inline-flex items-center gap-1">
                     <Persons width={12} height={12} />
                     {CAPACITY_RANGE[room.capacity_size]}
+                  </span>
+                </Chip>
+              )}
+              {room.has_tv === false && (
+                <Chip size="sm" color="accent" variant="secondary">
+                  <span className="inline-flex items-center gap-1">
+                    <NoTvIcon width={12} height={12} />
+                    {t("room.noTv")}
                   </span>
                 </Chip>
               )}

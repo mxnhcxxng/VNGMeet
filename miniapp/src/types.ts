@@ -24,6 +24,7 @@ export interface FreeRoom {
   floor?: string | null;
   capacity?: number | null; // số chỗ ngồi (nếu BE có)
   capacity_size?: CapacitySize | null; // small | medium | large
+  has_tv?: boolean | null; // false → nhãn "Không TV"
   image?: string | null; // thumbnail_link
   start_time: string; // HH:MM
   end_time: string; // HH:MM
@@ -48,6 +49,7 @@ export interface DirectoryRoom {
   floor?: string | null;
   capacity?: number | null;
   capacity_size?: CapacitySize | null;
+  has_tv?: boolean | null; // false → nhãn "Không TV"
   office?: string | null;
   image?: string | null; // thumbnail_link
   direction?: string | null; // chỉ đường (nhiều đoạn, ngăn bằng xuống dòng)
@@ -105,6 +107,7 @@ export interface ScheduleRoom {
   floor?: string | null;
   capacity?: number | null;
   capacity_size?: "small" | "medium" | "large" | null;
+  has_tv?: boolean | null; // false → nhãn "Không TV"
   zone?: string | null;
   office?: string | null;
   thumbnail_link?: string | null;
@@ -163,6 +166,7 @@ export interface RoomScout {
     floor?: string | null;
     zone?: string | null;
     capacity_size?: CapacitySize | null;
+    has_tv?: boolean | null; // false → nhãn "Không TV"
     thumbnail_link?: string | null;
     map_link?: string | null;
   } | null;
@@ -255,6 +259,7 @@ export interface UpcomingEvent {
   location?: string | null; // vd "Tầng 3 - Toà V1"
   image?: string | null; // thumbnail_link của phòng
   office?: string | null; // office của phòng (subtitle màn chi tiết, vd "Amsterdam")
+  has_tv?: boolean | null; // false → nhãn "Không TV"
   map?: string | null; // map_link — ảnh sơ đồ chỉ đường tới phòng
   attendees?: string[] | null; // email người tham dự (FE tự bỏ hậu tố domain)
   body?: string | null; // mô tả cuộc họp

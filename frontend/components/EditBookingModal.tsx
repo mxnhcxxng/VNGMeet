@@ -10,16 +10,17 @@ import {
   toast,
 } from "@heroui/react";
 import { Clock } from "@gravity-ui/icons";
-import { api, type Booking } from "@/lib/api";
+import { api, type Booking, type Room } from "@/lib/api";
 import { attendeesToInput } from "@/lib/attendees";
 import { roomFlag } from "@/lib/roomFlags";
 import { useT } from "@/app/providers";
+import { RoomBannerChips, roomChipInfo } from "./RoomBannerChips";
 import { RoomThumb } from "./RoomThumb";
 
 export function EditBookingModal({
   isOpen,
   booking,
-  thumbnail,
+  room,
   readOnly = false,
   bookedBy,
   onClose,
@@ -27,7 +28,7 @@ export function EditBookingModal({
 }: {
   isOpen: boolean;
   booking: Booking | null;
-  thumbnail?: string; // meeting_room_metadata.thumbnail_link (when known)
+  room?: Room | null; // photo + chips on the banner (when known)
   // Read-only mode: a meeting the user is only invited to. All fields are locked,
   // empty ones show N/A, the title shows who booked it, and only Close is offered.
   readOnly?: boolean;
@@ -122,18 +123,21 @@ export function EditBookingModal({
             Thumbnail (meeting_room_metadata.thumbnail_link) with room name +
             email overlaid over a dark gradient for legibility. */}
         <div className="relative h-[160px] w-full shrink-0 overflow-hidden rounded-lg bg-default-100 shadow-lg sm:h-[200px] lg:h-auto lg:min-h-[420px] lg:w-[400px]">
-          <RoomThumb src={thumbnail} alt={roomName} />
+          <RoomThumb src={room?.thumbnail_link} alt={roomName} />
           <div className="absolute inset-0 bg-gradient-to-b from-transparent from-20% to-black/90 lg:from-50%" />
-          <div className="absolute inset-x-0 bottom-0 flex flex-col gap-1 p-4 text-white lg:p-6">
-            <p className="text-xl font-bold leading-7 lg:text-2xl lg:leading-8">
-              {roomFlag(booking.room_name) && (
-                <span className="mr-2">{roomFlag(booking.room_name)}</span>
-              )}
-              {roomName}
-            </p>
-            <p className="text-sm font-medium leading-5">
-              {booking.room_email}
-            </p>
+          <div className="absolute inset-x-0 bottom-0 flex flex-col gap-2 p-4 lg:p-6">
+            <div className="text-white">
+              <p className="text-xl font-bold leading-7 lg:text-2xl lg:leading-8">
+                {roomFlag(booking.room_name) && (
+                  <span className="mr-2">{roomFlag(booking.room_name)}</span>
+                )}
+                {roomName}
+              </p>
+              <p className="text-sm font-medium leading-5">
+                {booking.room_email}
+              </p>
+            </div>
+            {room && <RoomBannerChips info={roomChipInfo(room)} />}
           </div>
         </div>
 

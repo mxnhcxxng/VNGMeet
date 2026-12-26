@@ -20,6 +20,8 @@ const en = {
   "common.meeting": "Meeting",
   "common.you": "you",
   "common.floor": "Floor {floor}",
+  "common.noTv": "No TV",
+  "booking.noTvWarning": "This room has no TV. Pick another room if you need to present on a screen.",
   "common.building": "Building {building}",
 
   // --- Auth gate (layout) -------------------------------------------------
@@ -313,6 +315,8 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "common.meeting": "Cuộc họp",
   "common.you": "bạn",
   "common.floor": "Tầng {floor}",
+  "common.noTv": "Không TV",
+  "booking.noTvWarning": "Phòng này không có TV. Hãy chọn phòng khác nếu bạn cần trình chiếu.",
   "common.building": "Toà {building}",
 
   // --- Auth gate ----------------------------------------------------------

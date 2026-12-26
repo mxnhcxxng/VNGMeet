@@ -8,6 +8,7 @@ import Pencil from "@gravity-ui/icons/Pencil";
 import Persons from "@gravity-ui/icons/Persons";
 import CircleInfo from "@gravity-ui/icons/CircleInfo";
 
+import NoTvIcon from "@/components/no-tv-icon";
 import { api, AuthError } from "@/services/api";
 import { getToken } from "@/services/auth";
 import { useSwipeBack } from "@/hooks/use-swipe-back";
@@ -1038,9 +1039,10 @@ function ScoutSuccessCard({
     room?.capacity_size
       ? { label: capacityRange(room.capacity_size), cap: true }
       : null,
+    room?.has_tv === false ? { label: t("common.noTv"), cap: false, noTv: true } : null,
     room?.floor ? { label: t("common.floor", { floor: String(room.floor) }), cap: false } : null,
     zoneText ? { label: zoneText, cap: false } : null,
-  ].filter(Boolean) as { label: string; cap: boolean }[];
+  ].filter(Boolean) as { label: string; cap: boolean; noTv?: boolean }[];
 
   async function dismiss() {
     setBusy(true);
@@ -1081,6 +1083,7 @@ function ScoutSuccessCard({
                   className={`scout__chip${chip.cap ? " scout__chip--cap" : ""}`}
                 >
                   {chip.cap && <Persons width={13} height={13} />}
+                  {chip.noTv && <NoTvIcon width={13} height={13} />}
                   {chip.label}
                 </span>
               ))}

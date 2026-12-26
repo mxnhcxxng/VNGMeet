@@ -41,6 +41,8 @@ import { EditBookingModal } from "./EditBookingModal";
 import { clearBookingHistoryCache } from "./BookingHistory";
 import { patchUrlParams, readUrlParams } from "@/lib/urlState";
 import { roomFlag } from "@/lib/roomFlags";
+import { NoTvIcon } from "./NoTvIcon";
+import { capacitySize, roomChipInfo } from "./RoomBannerChips";
 
 const SLOT_H = 48; // px per slot row (half hour → 96px per hour)
 const TIME_COL = 72; // px width of the left time-label column
@@ -48,19 +50,6 @@ const ROOM_HEADER_H = 56; // keep loading and loaded room headers identical
 const DEFAULT_DAY_START = "09:00";
 const DEFAULT_DAY_END = "18:00";
 const SCHEDULE_MAX_DURATION_MINUTES = 3 * 60;
-
-// Descriptive labels for the building code shown on the booking modal's venue
-// chip. Falls back to the raw building value for unmapped codes.
-const VENUE_LABEL: Record<string, string> = {
-  V1: "V1 (VNGGames, Zalo, GreenNode)",
-  V2: "V2 (ZaloPay)",
-};
-
-function venueLabel(building?: string) {
-  if (!building) return undefined;
-  const key = building.trim();
-  return VENUE_LABEL[key] ?? building;
-}
 
 function addLabel(time: string, slotMinutes: number) {
   const [h, m] = time.split(":").map(Number);
@@ -181,20 +170,6 @@ const CAPACITY_RANK: Record<string, number> = {
 function capacityRank(room: ScheduleRoom) {
   const size = capacitySize(room);
   return size ? (CAPACITY_RANK[size] ?? 3) : 3;
-}
-
-// Cỡ sức chứa: ưu tiên `capacity_size` từ BE (nguồn sự thật), chỉ suy ra từ số
-// `capacity` khi cột thiếu — cùng thứ tự với backend (_effective_capacity_size).
-function capacitySize(
-  room: ScheduleRoom
-): "small" | "medium" | "large" | null {
-  if (room.capacity_size) return room.capacity_size;
-  if (typeof room.capacity === "number") {
-    if (room.capacity <= 4) return "small";
-    if (room.capacity <= 8) return "medium";
-    return "large";
-  }
-  return null;
 }
 
 const CAPACITY_LABEL: Record<
@@ -625,9 +600,7 @@ export function BrowseRooms({
       startTime: t,
       thumbnail: room.thumbnail_link,
       schedule,
-      capacitySize: capacitySize(room) ?? undefined,
-      floor: room.floor,
-      location: venueLabel(room.building),
+      ...roomChipInfo(room),
     });
     setEndOptions(endOptionsFor(room, t, schedule));
     setInitialEndTime(desiredEnd ?? null);
@@ -640,7 +613,7 @@ export function BrowseRooms({
   // room + date + the slot falling inside [start, end).
   const [myBookings, setMyBookings] = useState<Booking[]>([]);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
-  const [editingThumbnail, setEditingThumbnail] = useState<string | undefined>(undefined);
+  const [editingRoom, setEditingRoom] = useState<ScheduleRoom | null>(null);
   // Read-only view for meetings I'm only invited to (not the organizer).
   const [editingReadOnly, setEditingReadOnly] = useState(false);
   const [editingBookedBy, setEditingBookedBy] = useState<string | undefined>(undefined);
@@ -713,7 +686,7 @@ export function BrowseRooms({
   function openEditForSlot(room: ScheduleRoom, time: string, schedule: boolean) {
     const booking = findMyBooking(room.email, data.days[dayIndex], time, schedule);
     if (booking) {
-      setEditingThumbnail(room.thumbnail_link);
+      setEditingRoom(room);
       setEditingReadOnly(false);
       setEditingBookedBy(undefined);
       setEditingBooking(booking);
@@ -744,7 +717,7 @@ export function BrowseRooms({
       web_link: "",
       created_at: "",
     };
-    setEditingThumbnail(room.thumbnail_link);
+    setEditingRoom(room);
     setEditingBookedBy(meeting.bookedBy ?? undefined);
     setEditingReadOnly(true);
     setEditingBooking(synthetic);
@@ -1260,13 +1233,29 @@ export function BrowseRooms({
                           {r.name}
                         </p>
                       </div>
-                      {cap && (
-                        <div className="flex items-center gap-0.5 text-[10px] text-default-500">
-                          <span>
-                            {tr(cap.labelKey)} ({cap.range}
-                          </span>
-                          <PersonFill className="shrink-0" width={10} height={10} />
-                          <span>)</span>
+                      {(cap || r.has_tv === false) && (
+                        <div className="flex items-center gap-1 whitespace-nowrap text-[10px] text-default-500">
+                          {cap && (
+                            <span className="flex items-center gap-0.5">
+                              <span>
+                                {tr(cap.labelKey)} ({cap.range}
+                              </span>
+                              <PersonFill className="shrink-0" width={10} height={10} />
+                              <span>)</span>
+                            </span>
+                          )}
+                          {cap && r.has_tv === false && (
+                            <span
+                              aria-hidden
+                              className="h-2.5 w-px shrink-0 bg-[color:var(--separator)]"
+                            />
+                          )}
+                          {r.has_tv === false && (
+                            <span className="flex items-center gap-1 font-medium text-default-700">
+                              <NoTvIcon className="shrink-0" width={10} height={10} />
+                              {tr("room.noTv")}
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1665,7 +1654,7 @@ export function BrowseRooms({
       <EditBookingModal
         isOpen={editingBooking !== null}
         booking={editingBooking}
-        thumbnail={editingThumbnail}
+        room={editingRoom}
         readOnly={editingReadOnly}
         bookedBy={editingBookedBy}
         onClose={() => {

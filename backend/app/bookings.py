@@ -848,6 +848,7 @@ async def upcoming_booking(request: Request):
             # (map_link), danh sách người tham dự và mô tả cuộc họp (body).
             "office": (meta or {}).get("office"),
             "map": (meta or {}).get("map_link"),
+            "has_tv": (meta or {}).get("has_tv"),
             "attendees": event_row.get("attendees") or [],
             "body": event_row.get("body"),
         }

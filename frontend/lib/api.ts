@@ -106,6 +106,7 @@ export interface Room {
   floor?: string;
   capacity?: number;
   capacity_size?: "small" | "medium" | "large";
+  has_tv?: boolean | null; // false → "No TV" label; missing = assume it has one
   zone?: string;
   office?: string;
   thumbnail_link?: string;
@@ -209,6 +210,7 @@ export interface DirectoryRoom {
   floor?: string | null;
   capacity?: number | null;
   capacity_size?: CapacitySize | null;
+  has_tv?: boolean | null;
   office?: string | null;
   image?: string | null; // thumbnail_link
   direction?: string | null; // English directions, one paragraph per line
@@ -244,6 +246,7 @@ export interface RoomScout {
     floor?: string | null;
     zone?: string | null;
     capacity_size?: CapacitySize | null;
+    has_tv?: boolean | null;
     thumbnail_link?: string | null;
     map_link?: string | null;
   } | null;

@@ -229,6 +229,8 @@ const en = {
   "booking.instantSubtitle":
     "This room is available. We'll book it once you've filled in all the required information.",
   "booking.floor": "Floor {floor}",
+  "room.noTv": "No TV",
+  "booking.noTvWarning": "This room has no TV. Pick another room if you need to present on a screen.",
   "booking.editTitle": "Edit booking",
   "booking.bookedBy": "Booked by {by}",
   "booking.meetingTitle": "Meeting Title",
@@ -1006,6 +1008,8 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "booking.instantSubtitle":
     "Phòng này đang trống. Chúng tôi sẽ đặt phòng ngay khi bạn điền đầy đủ thông tin.",
   "booking.floor": "Tầng {floor}",
+  "room.noTv": "Không TV",
+  "booking.noTvWarning": "Phòng này không có TV. Hãy chọn phòng khác nếu bạn cần trình chiếu.",
   "booking.editTitle": "Chỉnh sửa đặt phòng",
   "booking.bookedBy": "Đặt bởi {by}",
   "booking.meetingTitle": "Tiêu đề cuộc họp",

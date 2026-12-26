@@ -6,6 +6,7 @@ import MapPin from "@gravity-ui/icons/MapPin";
 import Check from "@gravity-ui/icons/Check";
 import CircleInfo from "@gravity-ui/icons/CircleInfo";
 
+import NoTvIcon from "@/components/no-tv-icon";
 import { api, AuthError, LinkRequiredError } from "@/services/api";
 import { useSwipeBack } from "@/hooks/use-swipe-back";
 import { useDisplayName } from "@/services/auth";
@@ -212,12 +213,25 @@ export default function BookingModal({
                     <span>{location}</span>
                   </div>
                 )}
+                {room.has_tv === false && (
+                  <div className="booking-modal__room-loc">
+                    <NoTvIcon width={16} height={16} />
+                    <span>{t("common.noTv")}</span>
+                  </div>
+                )}
               </div>
             </div>
 
             {schedule && (
               <div className="booking-modal__sched-note">
                 {t("booking.scheduleInfo1")}
+              </div>
+            )}
+
+            {room.has_tv === false && (
+              <div className="scout__note">
+                <CircleInfo width={16} height={16} />
+                <span>{t("booking.noTvWarning")}</span>
               </div>
             )}
 

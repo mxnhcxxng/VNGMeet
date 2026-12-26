@@ -5,11 +5,9 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type ReactNode,
 } from "react";
 import {
   Button,
-  Chip,
   Input,
   Label,
   ListBox,
@@ -19,32 +17,22 @@ import {
   TextField,
   toast,
 } from "@heroui/react";
-import { CircleInfo, Clock, Persons } from "@gravity-ui/icons";
-import { api, type CapacitySize } from "@/lib/api";
+import { CircleInfo, Clock } from "@gravity-ui/icons";
+import { api } from "@/lib/api";
 import { roomFlag } from "@/lib/roomFlags";
 import { useT } from "@/app/providers";
 import { useTokenExpiry } from "./TokenExpiryProvider";
+import { RoomBannerChips, type RoomChipInfo } from "./RoomBannerChips";
 import { RoomThumb } from "./RoomThumb";
 
-export interface BookingSlot {
+export interface BookingSlot extends RoomChipInfo {
   roomEmail: string;
   roomName: string;
   date: string; // ISO "2026-06-11"
   startTime: string; // "09:00"
   thumbnail?: string; // meeting_room_metadata.thumbnail_link
   schedule?: boolean; // day is beyond the live window → a schedule booking, not instant
-  capacitySize?: CapacitySize; // small | medium | large → capacity chip
-  floor?: string; // floor label → "Floor {n}" chip
-  location?: string; // building / zone group → location chip
 }
-
-// Capacity chip shows a headcount range next to a people icon (e.g. "5-8"),
-// mapped from the room's capacity_size band.
-export const CAPACITY_RANGE: Record<CapacitySize, string> = {
-  small: "≤4",
-  medium: "5-8",
-  large: "9+",
-};
 
 export function BookingModal({
   isOpen,
@@ -203,34 +191,6 @@ export function BookingModal({
 
   const req = <span className="text-danger">*</span>;
 
-  // Room metadata chips shown over the thumbnail. The capacity chip is the
-  // primary variant (people icon + headcount range); floor/venue are secondary.
-  // Each renders only when its datum is present, so a room missing e.g. a floor
-  // just drops that chip.
-  const chips = [
-    slot.capacitySize
-      ? {
-          label: CAPACITY_RANGE[slot.capacitySize],
-          variant: "primary" as const,
-          icon: <Persons width={14} height={14} />,
-        }
-      : null,
-    slot.floor
-      ? {
-          label: t("booking.floor", { floor: slot.floor }),
-          variant: "secondary" as const,
-          icon: null,
-        }
-      : null,
-    slot.location
-      ? { label: slot.location, variant: "secondary" as const, icon: null }
-      : null,
-  ].filter(Boolean) as {
-    label: string;
-    variant: "primary" | "secondary";
-    icon: ReactNode;
-  }[];
-
   const title = slot.schedule
     ? t("booking.scheduledTitle")
     : t("booking.instantTitle");
@@ -262,24 +222,7 @@ export function BookingModal({
               </p>
               <p className="text-sm font-medium leading-5">{slot.roomEmail}</p>
             </div>
-            {chips.length > 0 && (
-              <div className="flex flex-wrap gap-1">
-                {chips.map((chip) => (
-                  <Chip
-                    key={chip.label}
-                    size="md"
-                    color="accent"
-                    variant={chip.variant}
-                    className="backdrop-blur-sm"
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {chip.icon}
-                      {chip.label}
-                    </span>
-                  </Chip>
-                ))}
-              </div>
-            )}
+            <RoomBannerChips info={slot} />
           </div>
         </div>
 
@@ -300,6 +243,12 @@ export function BookingModal({
               </h2>
             </div>
             <p className="text-sm leading-5 text-default-500">{subtitle}</p>
+            {slot.noTv && (
+              <div className="mt-3 flex items-start gap-2 rounded-xl bg-[#fff4ef] p-3 text-sm leading-5 text-[#535862] dark:bg-[#3B1202] dark:text-[#fee7de]">
+                <CircleInfo className="mt-0.5 size-4 shrink-0 text-[#F05A22]" />
+                <span>{t("booking.noTvWarning")}</span>
+              </div>
+            )}
           </div>
 
           {/* Form */}

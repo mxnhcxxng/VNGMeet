@@ -12,6 +12,7 @@ import Binoculars from "@gravity-ui/icons/Binoculars";
 
 import MapModal from "@/components/map-modal";
 import { useSwipeBack } from "@/hooks/use-swipe-back";
+import NoTvIcon from "@/components/no-tv-icon";
 import { roomFlag } from "@/services/room-flags";
 import { composeDirectionsText, shareDirections } from "@/services/share";
 import { useT } from "@/services/settings";
@@ -209,6 +210,12 @@ export default function MeetingDetail({
               <div className="mtg-detail__row">
                 <MapPin width={16} height={16} />
                 <span>{event.location}</span>
+              </div>
+            )}
+            {event.has_tv === false && (
+              <div className="mtg-detail__row">
+                <NoTvIcon width={16} height={16} />
+                <span>{t("common.noTv")}</span>
               </div>
             )}
             {attendees.length > 0 && (

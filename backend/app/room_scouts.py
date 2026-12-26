@@ -283,7 +283,7 @@ def _available_room_scout_matches(sb, scout: dict, day: str) -> tuple[list[dict]
 
     query = (
         sb.table("meeting_room_metadata")
-        .select("id, name, email, capacity, capacity_size, building, floor, office")
+        .select("id, name, email, capacity, capacity_size, building, floor, office, has_tv")
         .eq("in_use", True)
         .order("capacity")
     )
@@ -364,10 +364,14 @@ def _vng_meet_inline_images() -> list[dict]:
     ]
 
 
+def _no_tv_note(room: dict) -> str:
+    return " <span style='color:#71717a'>(No TV)</span>" if room.get("has_tv") is False else ""
+
+
 def _room_scout_email_body(scout: dict, rooms: list[dict], day: str, start_time: str, end_time: str) -> str:
     rows = "\n".join(
         "<tr>"
-        f"<td style='padding:8px 12px;border-bottom:1px solid #eee'>{html.escape(str(room.get('name') or room.get('email') or 'Room'))}</td>"
+        f"<td style='padding:8px 12px;border-bottom:1px solid #eee'>{html.escape(str(room.get('name') or room.get('email') or 'Room'))}{_no_tv_note(room)}</td>"
         f"<td style='padding:8px 12px;border-bottom:1px solid #eee'>{html.escape(str(room.get('capacity') or ''))}</td>"
         f"<td style='padding:8px 12px;border-bottom:1px solid #eee'>{html.escape(str(room.get('building') or ''))}</td>"
         f"<td style='padding:8px 12px;border-bottom:1px solid #eee'>{html.escape(str(room.get('floor') or ''))}</td>"
@@ -432,7 +436,7 @@ def _scout_rooms_in_browse_order(sb, scout: dict) -> list[dict]:
     browse grid shows them (in_use, no explicit sort)."""
     query = (
         sb.table("meeting_room_metadata")
-        .select("id, name, email, capacity, capacity_size, building, floor, office")
+        .select("id, name, email, capacity, capacity_size, building, floor, office, has_tv")
         .eq("in_use", True)
     )
     office = str(scout.get("office") or "").strip()
@@ -1062,7 +1066,7 @@ def _attach_booked_rooms(sb, rows: list[dict]) -> None:
         return
     meta_rows = (
         sb.table("meeting_room_metadata")
-        .select("name, email, building, floor, zone, capacity_size, thumbnail_link, map_link")
+        .select("name, email, building, floor, zone, capacity_size, thumbnail_link, map_link, has_tv")
         .execute()
         .data
         or []
@@ -1085,6 +1089,7 @@ def _attach_booked_rooms(sb, rows: list[dict]) -> None:
                 "capacity_size": _effective_capacity_size(meta),
                 "thumbnail_link": meta.get("thumbnail_link"),
                 "map_link": meta.get("map_link"),
+                "has_tv": meta.get("has_tv"),
             }
 
 

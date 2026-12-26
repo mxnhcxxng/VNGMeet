@@ -46,6 +46,7 @@ import { useT } from "@/app/providers";
 import type { TFunction, TranslationKey } from "@/lib/i18n";
 import { BrandIcon } from "./BrandIcon";
 import { useTokenExpiry } from "./TokenExpiryProvider";
+import { NoTvIcon } from "./NoTvIcon";
 import { RoomThumb } from "./RoomThumb";
 
 const SCOUT_MAX_ADVANCE_DAYS = 14;
@@ -1173,6 +1174,13 @@ function ScoutSuccessCard({
           label: capacityRange(room.capacity_size),
           variant: "primary" as const,
           icon: <Persons width={14} height={14} />,
+        }
+      : null,
+    room?.has_tv === false
+      ? {
+          label: t("room.noTv"),
+          variant: "secondary" as const,
+          icon: <NoTvIcon width={14} height={14} />,
         }
       : null,
     room?.floor

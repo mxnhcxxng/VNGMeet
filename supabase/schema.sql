@@ -317,6 +317,8 @@ comment on column meeting_room_metadata.map_link is 'Link bản đồ / vị tr�
 comment on column meeting_room_metadata.direction is 'Hướng dẫn đi đến phòng họp dạng text.';
 alter table meeting_room_metadata add column if not exists direction_vi text;
 comment on column meeting_room_metadata.direction_vi is 'Hướng dẫn đi đến phòng họp (tiếng Việt).';
+alter table meeting_room_metadata add column if not exists has_tv boolean not null default true;
+comment on column meeting_room_metadata.has_tv is 'Phòng có TV hay không (mặc định có).';
 
 -- Cache availability phòng họp. Một background job (app-only Graph) refresh mỗi
 -- 15 phút; frontend đọc grid từ đây thay vì gọi Graph trực tiếp.

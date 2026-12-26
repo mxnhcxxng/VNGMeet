@@ -6,9 +6,10 @@ import { ChevronLeft, Persons, PlanetEarth } from "@gravity-ui/icons";
 import { api, type DirectoryRoom, type UserProfileOption } from "@/lib/api";
 import { roomFlag } from "@/lib/roomFlags";
 import { useLanguage, useT } from "@/app/providers";
-import { CAPACITY_RANGE } from "./BookingModal";
+import { CAPACITY_RANGE } from "./RoomBannerChips";
 import { CampusMap } from "./CampusMap";
 import { Lightbox } from "./Lightbox";
+import { NoTvIcon } from "./NoTvIcon";
 import { RoomThumb, prefetchRoomThumbs } from "./RoomThumb";
 
 // Room Wiki only documents Campus rooms (the menu entry is gated to Campus users).
@@ -301,7 +302,7 @@ function RoomDetail({
         </div>
       </div>
 
-      {(room.capacity_size || floor || building) && (
+      {(room.capacity_size || room.has_tv === false || floor || building) && (
         <section className="flex flex-col gap-2">
           <h2 className="text-xl font-semibold leading-[30px] text-[#18181b] dark:text-[#f7f7f7]">
             {t("roomWiki.infoTitle")}
@@ -312,6 +313,14 @@ function RoomDetail({
                 <span className="inline-flex items-center gap-0.5">
                   <Persons width={14} height={14} />
                   {CAPACITY_RANGE[room.capacity_size]}
+                </span>
+              </Chip>
+            )}
+            {room.has_tv === false && (
+              <Chip size="md" color="accent" variant="secondary">
+                <span className="inline-flex items-center gap-1">
+                  <NoTvIcon width={14} height={14} />
+                  {t("room.noTv")}
                 </span>
               </Chip>
             )}

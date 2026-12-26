@@ -11,6 +11,7 @@ import BookingModal from "@/components/booking-modal";
 import { useAxisLock } from "@/hooks/use-axis-lock";
 import { useSwipeBack } from "@/hooks/use-swipe-back";
 import { api, AuthError } from "@/services/api";
+import NoTvIcon from "@/components/no-tv-icon";
 import { roomFlag } from "@/services/room-flags";
 import { useT } from "@/services/settings";
 import type { TFunction, TranslationKey } from "@/services/i18n";
@@ -438,6 +439,7 @@ export default function FindRoom({ onClose }: Props) {
         building: room.building,
         floor: room.floor,
         image: room.thumbnail_link,
+        has_tv: room.has_tv,
         start_time: startTime,
         end_time: endTime,
       },
@@ -566,6 +568,12 @@ export default function FindRoom({ onClose }: Props) {
                         </span>
                         <PersonFill width={10} height={10} />
                         <span>)</span>
+                      </div>
+                    )}
+                    {r.has_tv === false && (
+                      <div className="fr__rhead-notv">
+                        <NoTvIcon width={10} height={10} />
+                        <span>{t("common.noTv")}</span>
                       </div>
                     )}
                   </div>
