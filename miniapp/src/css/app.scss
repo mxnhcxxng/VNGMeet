@@ -1885,8 +1885,35 @@ $header-h: calc(44px + var(--zaui-safe-area-inset-top, 0px));
 .scout__chevron {
   color: var(--vm-muted);
 }
-.scout__lunch {
-  margin-top: 6px;
+// Checkbox có điều kiện (nghỉ trưa, TV): mở/thu có animation, luôn được mount.
+// margin âm bù gap 6px của .scout__field để lúc ẩn không để lại khoảng trống.
+.scout-reveal {
+  display: grid;
+  margin-top: -6px;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease,
+    visibility 0.28s;
+}
+.scout-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+.scout-reveal > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.scout-reveal__body {
+  padding-top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scout-reveal {
+    transition: none;
+  }
 }
 // Gợi ý dưới ô "Khung giờ tìm phòng".
 .scout__help {

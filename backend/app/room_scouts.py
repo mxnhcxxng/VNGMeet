@@ -54,6 +54,9 @@ class RoomScoutRequest(BaseModel):
     # "Bỏ qua giờ nghỉ trưa": true = không đặt phòng vào khung 12:00-<giờ hết nghỉ
     # trưa của user> (user_profiles.lunch_break_end, mặc định 13:30).
     ignore_lunch_break: bool = False
+    # "Chỉ tìm phòng có TV". Defaults to off so older clients keep scouting every
+    # room; the forms send it explicitly (pre-checked).
+    require_tv: bool = False
     office: str | None = None
 
 
@@ -302,6 +305,8 @@ def _available_room_scout_matches(sb, scout: dict, day: str) -> tuple[list[dict]
         wanted_sizes.add(legacy_size)
     if wanted_sizes:
         rooms = [r for r in rooms if _effective_capacity_size(r) in wanted_sizes]
+    if scout.get("require_tv"):
+        rooms = [r for r in rooms if r.get("has_tv") is not False]
     if not rooms:
         return [], start_time, end_time
 
@@ -454,6 +459,8 @@ def _scout_rooms_in_browse_order(sb, scout: dict) -> list[dict]:
         wanted_sizes.add(legacy_size)
     if wanted_sizes:
         rooms = [r for r in rooms if _effective_capacity_size(r) in wanted_sizes]
+    if scout.get("require_tv"):
+        rooms = [r for r in rooms if r.get("has_tv") is not False]
     return rooms
 
 
@@ -649,7 +656,7 @@ async def process_room_scouts() -> dict:
         sb.table("room_scouts")
         .select(
             "id, user_id, auth_user_id, email, duration_minutes, capacity_size, capacity_sizes, "
-            "scout_date, scout_start_time, scout_end_time, ignore_lunch_break, office, "
+            "scout_date, scout_start_time, scout_end_time, ignore_lunch_break, require_tv, office, "
             "graph_access_token, pending_activity_id, declined_attempts, created_at"
         )
         .eq("status", "active")
@@ -1039,7 +1046,7 @@ async def list_room_scouts(request: Request):
         .table("room_scouts")
         .select(
             "id, email, scout_date, duration_minutes, capacity_size, capacity_sizes, scout_start_time, scout_end_time, "
-            "ignore_lunch_break, office, status, last_checked_at, last_notified_at, "
+            "ignore_lunch_break, require_tv, office, status, last_checked_at, last_notified_at, "
             "expires_at, created_at, booked_room_email, booked_start_time, booked_end_time, acknowledged_at"
         )
         .eq("user_id", user_profile_id)
@@ -1174,6 +1181,7 @@ async def create_room_scout(request: Request, payload: RoomScoutRequest):
         "scout_start_time": _minutes_to_label(start_minutes),
         "scout_end_time": _minutes_to_label(end_minutes),
         "ignore_lunch_break": payload.ignore_lunch_break,
+        "require_tv": payload.require_tv,
         "office": office,
         "status": "active",
         "graph_access_token": _room_scout_token_for_create(token, auth_user_id),
@@ -1260,6 +1268,9 @@ async def update_room_scout(request: Request, scout_id: str, payload: RoomScoutR
         "last_notified_signature": None,
         "updated_at": now,
     }
+    # A client that does not know the option must not switch it off.
+    if "require_tv" in payload.model_fields_set:
+        update["require_tv"] = payload.require_tv
     res = (
         sb.table("room_scouts")
         .update(update)

@@ -190,24 +190,32 @@ input[type="password"]::-ms-clear {
   animation: scout-thumb-fade 1s ease forwards;
 }
 
-/* Room Scout: reveal the "ignore lunch break" checkbox when the chosen scout
-   range crosses the 12:00-13:00 lunch window. Expands height + fades in. */
-@keyframes scout-lunch-reveal {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-    max-height: 0;
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-    max-height: 3rem;
-  }
+/* Room Scout: conditional checkboxes (lunch break, TV) expand and collapse in
+   place. They stay mounted so hiding animates too; put spacing INSIDE the
+   content so it collapses along with it. */
+.scout-reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.2s ease,
+    visibility 0.28s;
 }
-
-.scout-lunch-reveal {
+.scout-reveal.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+.scout-reveal > div {
+  min-height: 0;
   overflow: hidden;
-  animation: scout-lunch-reveal 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scout-reveal {
+    transition: none;
+  }
 }
 
 /* Brand: switch the global HeroUI accent from blue to orange. Everything that

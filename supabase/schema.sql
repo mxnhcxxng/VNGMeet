@@ -445,6 +445,8 @@ alter table room_scouts add column if not exists scout_start_time text;
 alter table room_scouts add column if not exists scout_end_time text;
 -- When true, scouting treats the 12:00-13:00 lunch window as free/skippable.
 alter table room_scouts add column if not exists ignore_lunch_break boolean not null default false;
+-- When true, the scout only considers rooms with a TV (meeting_room_metadata.has_tv).
+alter table room_scouts add column if not exists require_tv boolean not null default false;
 -- Scout now auto-books: this tracks the in-flight (pending) booking so the next
 -- processing cycle can re-check whether the room accepted or declined.
 alter table room_scouts add column if not exists pending_activity_id uuid

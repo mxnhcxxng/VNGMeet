@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, Checkbox, DatePicker, Picker, useSnackbar } from "zmp-ui";
 
 import ChevronLeft from "@gravity-ui/icons/ChevronLeft";
@@ -558,6 +558,12 @@ function ScoutForm({
   const [ignoreLunch, setIgnoreLunch] = useState(
     Boolean(scout?.ignore_lunch_break),
   );
+  // Chỉ phòng nhỏ mới có phòng thiếu TV → chỉ hiện (tích sẵn) khi chọn "Nhỏ".
+  // Sửa phiên đã có size nhỏ thì giữ lựa chọn đã lưu.
+  const wantsSmall = capacities.includes("small");
+  const [requireTv, setRequireTv] = useState(
+    scout && wantsSmall ? Boolean(scout.require_tv) : true,
+  );
   const [saving, setSaving] = useState(false);
 
   const today = localDateAfter(0);
@@ -594,7 +600,8 @@ function ScoutForm({
       lunchFirstRun.current = false;
       return;
     }
-    setIgnoreLunch(crossesLunch);
+    // Không bỏ tick lúc đang thu lại (nháy); khi ẩn thì payload tự bỏ qua.
+    if (crossesLunch) setIgnoreLunch(true);
   }, [crossesLunch]);
 
   const pickerAction = { text: t("scout.confirm"), close: true };
@@ -623,7 +630,7 @@ function ScoutForm({
     }
     // Bỏ qua giờ trưa cắt khung làm đôi; chặn nếu không nửa nào đủ thời lượng,
     // nếu không scout sẽ chạy mãi mà không bao giờ đặt được.
-    if (ignoreLunch && !lunchSplitFits(startTime, endTime, Number(duration))) {
+    if (crossesLunch && ignoreLunch && !lunchSplitFits(startTime, endTime, Number(duration))) {
       openSnackbar({ text: t("scout.lunchRangeTooShort"), type: "warning" });
       return;
     }
@@ -633,7 +640,8 @@ function ScoutForm({
       capacity_sizes: capacities,
       scout_start_time: startTime,
       scout_end_time: endTime,
-      ignore_lunch_break: ignoreLunch,
+      ignore_lunch_break: crossesLunch && ignoreLunch,
+      require_tv: wantsSmall && requireTv,
       office: userOffice || null,
     };
     setSaving(true);
@@ -744,16 +752,14 @@ function ScoutForm({
 
             <p className="scout__help">{t("scout.scoutRangeHelp")}</p>
 
-            {crossesLunch && (
-              <div className="scout__lunch">
-                <Checkbox
-                  value="ignore-lunch"
-                  checked={ignoreLunch}
-                  onChange={() => setIgnoreLunch((v) => !v)}
-                  label={t("scout.ignoreLunch")}
-                />
-              </div>
-            )}
+            <Reveal open={crossesLunch}>
+              <Checkbox
+                value="ignore-lunch"
+                checked={ignoreLunch}
+                onChange={() => setIgnoreLunch((v) => !v)}
+                label={t("scout.ignoreLunch")}
+              />
+            </Reveal>
           </div>
 
           {/* Sức chứa — chọn nhiều mức (multi-select) */}
@@ -778,6 +784,14 @@ function ScoutForm({
                 );
               })}
             </div>
+            <Reveal open={wantsSmall}>
+              <Checkbox
+                value="require-tv"
+                checked={requireTv}
+                onChange={() => setRequireTv((v) => !v)}
+                label={t("scout.requireTv")}
+              />
+            </Reveal>
           </div>
 
           {/* Chú thích tự dừng lúc 00:00 — chỉ khi săn ngày khác hôm nay. */}
@@ -958,6 +972,9 @@ function ScoutingCard({
             }
           />
           <DetailRow label={t("scout.capacity")} value={capacityText} />
+          {scout.require_tv && (
+            <DetailRow label={t("scout.tv")} value={t("scout.tvRequired")} />
+          )}
           <DetailRow
             label={t("scout.lastChecked")}
             value={formatLastChecked(scout.last_checked_at)}
@@ -997,6 +1014,17 @@ function ScoutingCard({
         </div>
       </div>
     </>
+  );
+}
+
+// Mở/thu field có điều kiện có animation cả hai chiều (.scout-reveal).
+function Reveal({ open, children }: { open: boolean; children: ReactNode }) {
+  return (
+    <div className={`scout-reveal${open ? " is-open" : ""}`}>
+      <div>
+        <div className="scout-reveal__body">{children}</div>
+      </div>
+    </div>
   );
 }
 

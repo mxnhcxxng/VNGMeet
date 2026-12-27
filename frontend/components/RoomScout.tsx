@@ -609,6 +609,12 @@ function ScoutForm({
         : [],
   );
   const [ignoreLunch, setIgnoreLunch] = useState(Boolean(scout?.ignore_lunch_break));
+  // Only small rooms can lack a TV, so the option shows (pre-checked) once "small"
+  // is picked. Editing a scout that already covers small rooms keeps its choice.
+  const wantsSmall = capacities.includes("small");
+  const [requireTv, setRequireTv] = useState(
+    scout && wantsSmall ? Boolean(scout.require_tv) : true,
+  );
   const [saving, setSaving] = useState(false);
   // The custom DatePicker trigger has no DateInput for react-aria to anchor the
   // popover against, so wire the trigger ref (matches BrowseRooms' date picker).
@@ -656,7 +662,8 @@ function ScoutForm({
       lunchFirstRun.current = false;
       return;
     }
-    setIgnoreLunch(crossesLunch);
+    // Unchecking while it collapses would flash; submit ignores it when hidden.
+    if (crossesLunch) setIgnoreLunch(true);
   }, [crossesLunch]);
 
   const submit = async () => {
@@ -686,7 +693,7 @@ function ScoutForm({
     }
     // Skipping lunch cuts the range in two; block the scout when neither half can
     // hold the duration, otherwise it would run forever without ever booking.
-    if (ignoreLunch && !lunchSplitFits(startTime, endTime, Number(duration), lunchEndMin)) {
+    if (crossesLunch && ignoreLunch && !lunchSplitFits(startTime, endTime, Number(duration), lunchEndMin)) {
       toast.warning(t("scout.lunchRangeTooShort"));
       return;
     }
@@ -714,7 +721,8 @@ function ScoutForm({
       capacity_sizes: capacities,
       scout_start_time: startTime,
       scout_end_time: endTime,
-      ignore_lunch_break: ignoreLunch,
+      ignore_lunch_break: crossesLunch && ignoreLunch,
+      require_tv: wantsSmall && requireTv,
       office: office || null,
     };
     setSaving(true);
@@ -853,84 +861,97 @@ function ScoutForm({
             {t("scout.scoutRangeHint")}
           </p>
 
-          {crossesLunch && (
-            <div className="scout-lunch-reveal mt-1.5">
-              <Checkbox
-                variant="secondary"
-                isSelected={ignoreLunch}
-                onChange={setIgnoreLunch}
-              >
-                <Checkbox.Content>
-                  <Checkbox.Control>
-                    <Checkbox.Indicator />
-                  </Checkbox.Control>
-                  <span className="text-sm font-medium text-default-700">
-                    {t("scout.ignoreLunch", { end: lunchEnd })}
-                  </span>
-                </Checkbox.Content>
-              </Checkbox>
-            </div>
-          )}
+          <Reveal open={crossesLunch} className="pt-1.5">
+            <Checkbox
+              variant="secondary"
+              isSelected={ignoreLunch}
+              onChange={setIgnoreLunch}
+            >
+              <Checkbox.Content>
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                <span className="text-sm font-medium text-default-700">
+                  {t("scout.ignoreLunch", { end: lunchEnd })}
+                </span>
+              </Checkbox.Content>
+            </Checkbox>
+          </Reveal>
         </div>
 
-        <Select<{ value: CapacitySize; label: string }, "multiple">
-          variant="secondary"
-          fullWidth
-          className="flex flex-col gap-1.5"
-          placeholder={t("scout.selectCapacity")}
-          selectionMode="multiple"
-          value={capacities}
-          onChange={(keys) =>
-            setCapacities(keys.map(String) as CapacitySize[])
-          }
-        >
-          <Label>{t("scout.capacity")}</Label>
-          <Select.Trigger>
-            <Select.Value>
-              {({ defaultChildren, isPlaceholder }) => {
-                if (isPlaceholder || capacities.length === 0) {
-                  return defaultChildren;
-                }
-                return (
-                  <TagGroup
-                    size="sm"
-                    variant="surface"
-                    onRemove={(keys) =>
-                      setCapacities((current) =>
-                        current.filter((item) => !keys.has(item)),
-                      )
-                    }
+        <div>
+          <Select<{ value: CapacitySize; label: string }, "multiple">
+            variant="secondary"
+            fullWidth
+            className="flex flex-col gap-1.5"
+            placeholder={t("scout.selectCapacity")}
+            selectionMode="multiple"
+            value={capacities}
+            onChange={(keys) =>
+              setCapacities(keys.map(String) as CapacitySize[])
+            }
+          >
+            <Label>{t("scout.capacity")}</Label>
+            <Select.Trigger>
+              <Select.Value>
+                {({ defaultChildren, isPlaceholder }) => {
+                  if (isPlaceholder || capacities.length === 0) {
+                    return defaultChildren;
+                  }
+                  return (
+                    <TagGroup
+                      size="sm"
+                      variant="surface"
+                      onRemove={(keys) =>
+                        setCapacities((current) =>
+                          current.filter((item) => !keys.has(item)),
+                        )
+                      }
+                    >
+                      <TagGroup.List>
+                        {capacities.map((size) => {
+                          return (
+                            <Tag key={size} id={size}>
+                              {capacityLabel(t, size)}
+                            </Tag>
+                          );
+                        })}
+                      </TagGroup.List>
+                    </TagGroup>
+                  );
+                }}
+              </Select.Value>
+              <Select.Indicator />
+            </Select.Trigger>
+            <Select.Popover className="w-[var(--trigger-width)]">
+              <ListBox>
+                {capacityOptions(t).map((item) => (
+                  <ListBoxItem
+                    key={item.value}
+                    id={item.value}
+                    textValue={item.label}
                   >
-                    <TagGroup.List>
-                      {capacities.map((size) => {
-                        return (
-                          <Tag key={size} id={size}>
-                            {capacityLabel(t, size)}
-                          </Tag>
-                        );
-                      })}
-                    </TagGroup.List>
-                  </TagGroup>
-                );
-              }}
-            </Select.Value>
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover className="w-[var(--trigger-width)]">
-            <ListBox>
-              {capacityOptions(t).map((item) => (
-                <ListBoxItem
-                  key={item.value}
-                  id={item.value}
-                  textValue={item.label}
-                >
-                  {item.label}
-                  <ListBoxItem.Indicator />
-                </ListBoxItem>
-              ))}
-            </ListBox>
-          </Select.Popover>
-        </Select>
+                    {item.label}
+                    <ListBoxItem.Indicator />
+                  </ListBoxItem>
+                ))}
+              </ListBox>
+            </Select.Popover>
+          </Select>
+
+          <Reveal open={wantsSmall} className="pt-2.5">
+            <Checkbox variant="secondary" isSelected={requireTv} onChange={setRequireTv}>
+              <Checkbox.Content>
+                <Checkbox.Control>
+                  <Checkbox.Indicator />
+                </Checkbox.Control>
+                <span className="text-sm font-medium text-default-700">
+                  {t("scout.requireTv")}
+                </span>
+              </Checkbox.Content>
+            </Checkbox>
+          </Reveal>
+        </div>
 
         {/* The auto-stop-at-midnight caveat is a manual-token limitation only.
             Auto-refreshing (direct Microsoft) sessions instead run until the last
@@ -1112,6 +1133,9 @@ function ScoutingCard({
               : []
           ).map((size) => capacityLabel(t, size)).join(", ") || t("scout.capAny")}
         />
+        {scout.require_tv && (
+          <DetailRow label={t("scout.tv")} value={t("scout.tvRequired")} />
+        )}
         <DetailRow label={t("scout.lastChecked")} value={formatLastChecked(scout.last_checked_at)} />
       </dl>
 
@@ -1275,6 +1299,26 @@ function formatLastChecked(value: string | null | undefined): string {
     day: "2-digit",
     month: "2-digit",
   });
+}
+
+// Expands/collapses a conditional field in both directions (.scout-reveal). The
+// spacing goes on the innermost div so it collapses with the content.
+function Reveal({
+  open,
+  className,
+  children,
+}: {
+  open: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`scout-reveal${open ? " is-open" : ""}`}>
+      <div>
+        <div className={className}>{children}</div>
+      </div>
+    </div>
+  );
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {

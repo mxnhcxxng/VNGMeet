@@ -250,6 +250,9 @@ const en = {
   "scout.selectCapacity": "Select capacity",
   "scout.confirm": "Done",
   "scout.ignoreLunch": "Ignore lunch break (12:00–13:00)",
+  "scout.requireTv": "Only rooms with a TV",
+  "scout.tv": "TV",
+  "scout.tvRequired": "Required",
   "scout.endsAtMidnightNote":
     "Scouting stops automatically at midnight if no matching room is found.",
   "scout.start": "Start scouting",
@@ -544,6 +547,9 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "scout.selectCapacity": "Chọn sức chứa",
   "scout.confirm": "Xong",
   "scout.ignoreLunch": "Bỏ qua giờ nghỉ trưa (12:00–13:00)",
+  "scout.requireTv": "Chỉ tìm phòng có TV",
+  "scout.tv": "TV",
+  "scout.tvRequired": "Bắt buộc",
   "scout.endsAtMidnightNote":
     "Phiên săn sẽ tự động dừng lúc 00:00 nếu chưa tìm được phòng phù hợp.",
   "scout.start": "Bắt đầu săn phòng",

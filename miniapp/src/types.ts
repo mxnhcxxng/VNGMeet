@@ -149,6 +149,7 @@ export interface RoomScout {
   scout_start_time?: string | null; // "HH:MM"
   scout_end_time?: string | null; // "HH:MM"
   ignore_lunch_break?: boolean;
+  require_tv?: boolean; // only scout rooms with a TV
   office?: string | null;
   status: "active" | "stopped" | "expired" | "failed" | "canceled" | "success";
   last_checked_at?: string | null;
@@ -180,6 +181,7 @@ export interface RoomScoutPayload {
   scout_start_time: string; // "HH:MM"
   scout_end_time: string; // "HH:MM"
   ignore_lunch_break?: boolean;
+  require_tv?: boolean; // only scout rooms with a TV
   office?: string | null;
 }
 

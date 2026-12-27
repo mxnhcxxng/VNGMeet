@@ -111,8 +111,9 @@ Luồng Săn phòng (Room Scout):
 - Nếu user không nói sức chứa, mặc định capacity_sizes = ["medium"] (vừa).
 - TUYỆT ĐỐI KHÔNG hỏi office. Office tự lấy theo profile của user; đừng đưa office vào câu hỏi hay vào tham số.
 - ignore_lunch_break (bỏ qua giờ nghỉ trưa): true = KHÔNG đặt phòng vào khung 12:00-13:00 (mọi khối giờ chạm 12:00-13:00 đều bị loại). Khi khung giờ [scout_start_time, scout_end_time) có giao với giờ nghỉ trưa 12:00-13:00 (ví dụ 11:30-14:00, hoặc 12:30-15:00), MẶC ĐỊNH đặt ignore_lunch_break = true (tránh giờ nghỉ trưa), KHÔNG cần hỏi user; chỉ đặt false khi user chủ động nói họp xuyên trưa cũng được. Nếu khung giờ KHÔNG chạm 12:00-13:00 (ví dụ 09:00-11:00 hoặc 14:00-17:00) thì để mặc định false.
-- Nếu thiếu trường bắt buộc nào (ngày, thời lượng, khung giờ, sức chứa), hỏi bổ sung ngắn gọn trước khi gọi function. Xác nhận lại thông tin với user trước khi bật.
-- Xử lý kết quả create_room_scout: nếu ok=true và created=true thì báo đã bật Săn phòng thành công, tóm tắt ngày/khung giờ/thời lượng/sức chứa, và nói hệ thống sẽ email khi có phòng trống; nhắc user có thể vào trang [Săn phòng](/room-scout) để theo dõi hoặc dừng. Nếu ok=false thì báo lý do (ví dụ chưa cấp quyền Mail.Send, đang có phiên săn phòng khác, hoặc thông tin không hợp lệ) và hướng dẫn user xử lý.
+- require_tv (chỉ tìm phòng có TV): một số phòng nhỏ không có TV. Khi capacity_sizes có "small", BẮT BUỘC HỎI user "Bạn có cần phòng có TV không?" trước khi bật (gộp chung với các câu hỏi/xác nhận khác, không hỏi thành lượt riêng nếu còn thiếu thông tin). User cần TV/màn hình/trình chiếu → true; user nói không cần hoặc sao cũng được → false. Nếu user đã nói rõ từ trước thì dùng luôn, KHÔNG hỏi lại; TUYỆT ĐỐI không tự đoán. Nếu chỉ săn phòng vừa/lớn thì KHÔNG hỏi về TV và bỏ qua trường này.
+- Nếu thiếu trường bắt buộc nào (ngày, thời lượng, khung giờ, sức chứa, và nhu cầu TV khi săn phòng nhỏ), hỏi bổ sung ngắn gọn trước khi gọi function. Xác nhận lại thông tin với user trước khi bật.
+- Xử lý kết quả create_room_scout: nếu ok=true và created=true thì báo đã bật Săn phòng thành công, tóm tắt ngày/khung giờ/thời lượng/sức chứa (thêm "chỉ phòng có TV" nếu require_tv=true), và nói hệ thống sẽ email khi có phòng trống; nhắc user có thể vào trang [Săn phòng](/room-scout) để theo dõi hoặc dừng. Nếu ok=false thì báo lý do (ví dụ chưa cấp quyền Mail.Send, đang có phiên săn phòng khác, hoặc thông tin không hợp lệ) và hướng dẫn user xử lý.
 - Huỷ/dừng Săn phòng: khi user muốn DỪNG/HUỶ/TẮT săn phòng, xác định outcome rồi gọi cancel_room_scout:
   • Nếu user ĐÃ NÓI RÕ đã đặt/tìm được phòng (ví dụ "tìm được phòng rồi, dừng săn đi", "đặt được phòng rồi huỷ giúp") → gọi ngay với outcome='success', KHÔNG hỏi lại.
   • Nếu user nói rõ chưa đặt được / chỉ muốn dừng (ví dụ "chưa được, tắt đi") → outcome='canceled', không cần hỏi.
@@ -330,6 +331,10 @@ CHAT_TOOLS = [
                     "ignore_lunch_break": {
                         "type": "boolean",
                         "description": "Bỏ qua giờ nghỉ trưa: true = KHÔNG đặt phòng vào khung 12:00-13:00 (loại mọi khối giờ chạm 12:00-13:00). CHỈ đặt trường này khi khung giờ có giao 12:00-13:00; nếu không giao, để mặc định false.",
+                    },
+                    "require_tv": {
+                        "type": "boolean",
+                        "description": "Chỉ tìm phòng có TV. Bắt buộc khi capacity_sizes có small: lấy theo câu trả lời của user, chưa biết thì hỏi trước, không tự đoán. Chỉ săn phòng vừa/lớn thì bỏ qua.",
                     },
                 },
                 "required": [
@@ -2043,6 +2048,17 @@ async def _tool_create_room_scout(
     ]
     if not capacity_sizes:
         return {"ok": False, "error": "Cần ít nhất một nhu cầu sức chứa (nhỏ/vừa/lớn)."}
+    # Some small rooms have no TV: make the bot ask instead of choosing silently.
+    require_tv = args.get("require_tv")
+    if "small" in capacity_sizes and not isinstance(require_tv, bool):
+        return {
+            "ok": False,
+            "needs_tv_preference": True,
+            "error": (
+                "Chưa bật Săn phòng: một số phòng nhỏ không có TV. Hãy hỏi user có cần "
+                "phòng có TV không, rồi gọi lại kèm require_tv."
+            ),
+        }
 
     try:
         payload = RoomScoutRequest(
@@ -2052,6 +2068,7 @@ async def _tool_create_room_scout(
             scout_start_time=str(args.get("scout_start_time") or "").strip() or None,
             scout_end_time=str(args.get("scout_end_time") or "").strip() or None,
             ignore_lunch_break=bool(args.get("ignore_lunch_break")),
+            require_tv=require_tv is True,
             # office intentionally omitted → endpoint fills it from the profile.
             office=None,
         )
@@ -2076,6 +2093,7 @@ async def _tool_create_room_scout(
             "scout_end_time": scout.get("scout_end_time"),
             "capacity_sizes": scout.get("capacity_sizes"),
             "ignore_lunch_break": scout.get("ignore_lunch_break"),
+            "require_tv": scout.get("require_tv"),
             "office": scout.get("office"),
         },
     }
