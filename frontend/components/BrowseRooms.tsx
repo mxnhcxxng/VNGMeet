@@ -343,8 +343,8 @@ export function BrowseRooms({
   const windowEndMinutes = timeToMinutes(windowEnd);
   const hasValidWindow = windowEndMinutes > windowStartMinutes;
 
-  // Full 24h grid: render every slot from 00:00 → 24:00. Slots inside the
-  // business window map onto the API's per-room availability grid; the rest are
+  // Full 24h grid: render every slot from 00:00 → 24:00. Slots the API returned
+  // map onto its per-room availability grid; any others are unknown, so they are
   // shown greyed out and are not bookable.
   const slotsPerDay = Math.floor((24 * 60) / slotMinutes);
   const allTimes = useMemo(
@@ -357,7 +357,7 @@ export function BrowseRooms({
       }),
     [slotsPerDay, slotMinutes]
   );
-  // Maps a time string to its index in the business-hours availability grid.
+  // Maps a time string to its index in the API availability grid.
   const businessIndexByTime = useMemo(() => {
     const map = new Map<string, number>();
     times.forEach((t, i) => map.set(t, i));
@@ -386,8 +386,17 @@ export function BrowseRooms({
     const currentTime = `${String(Math.floor(currentSlotMinutes / 60)).padStart(2, "0")}:${String(
       currentSlotMinutes % 60
     ).padStart(2, "0")}`;
+    // Rank rooms on business hours only: the grid covers the whole day, but free
+    // evening slots shouldn't influence which rooms come first.
+    if (
+      currentSlotMinutes < timeToMinutes(DEFAULT_DAY_START) ||
+      currentSlotMinutes >= timeToMinutes(DEFAULT_DAY_END)
+    ) {
+      return null;
+    }
     const start = businessIndexByTime.get(currentTime);
-    return start === undefined ? null : { current: start, total: times.length };
+    const total = businessIndexByTime.get(DEFAULT_DAY_END) ?? times.length;
+    return start === undefined ? null : { current: start, total };
   }, [businessIndexByTime, nowMinutes, selectedDay, slotMinutes, todayIso, times.length]);
 
   // Optimistic "pending" cells shown instantly after a booking succeeds, before
@@ -550,7 +559,8 @@ export function BrowseRooms({
 
   function statusFor(room: ScheduleRoom, time: string) {
     const businessIndex = businessIndexByTime.get(time);
-    return businessIndex === undefined ? 0 : room.grid[businessIndex]?.[dayIndex] ?? 0;
+    // No data for this slot → treat as busy, never as free.
+    return businessIndex === undefined ? 1 : room.grid[businessIndex]?.[dayIndex] ?? 1;
   }
 
   function isBookableSlot(room: ScheduleRoom, time: string) {
@@ -1322,8 +1332,9 @@ export function BrowseRooms({
                     )
                   ) : (
                     rooms.map((r) => {
-                    // Outside the selected window → disabled, not bookable.
-                    if (outsideWindow) {
+                    // Outside the selected window, or no availability data for
+                    // this slot → disabled, not bookable.
+                    if (outsideWindow || bi === undefined) {
                       return (
                         <div
                           key={r.email}
@@ -1339,10 +1350,7 @@ export function BrowseRooms({
                       );
                     }
 
-                    // Slots outside the backend availability window have no
-                    // busy/free cache, but should still follow the user's
-                    // visible From/To filter.
-                    const status = bi === undefined ? 0 : r.grid[bi]?.[dayIndex] ?? 0;
+                    const status = r.grid[bi]?.[dayIndex] ?? 1;
                     // Schedule days (status 3/4/5) sit beyond the live Graph
                     // window — bookings there are "schedule" bookings.
                     // Status codes: 0/1/2 instant band, 3/4/5 schedule band,
@@ -1366,18 +1374,19 @@ export function BrowseRooms({
                     const meetingStarts = meetingStartsByRoom.get(r.email);
                     const isBlockStart = !!meetingStarts && meetingStarts.has(t);
                     const nextIsBlockStart =
-                      bi !== undefined &&
                       bi < times.length - 1 &&
                       !!meetingStarts &&
                       meetingStarts.has(times[bi + 1]);
+                    // Blocks are closed off at the edges of the visible window, so
+                    // one that runs past it still gets its title and border.
                     const prevBusy =
-                      bi !== undefined &&
                       bi > 0 &&
+                      slotStartMinutes > windowStartMinutes &&
                       (r.grid[bi - 1]?.[dayIndex] ?? 0) === status &&
                       !isBlockStart;
                     const nextBusy =
-                      bi !== undefined &&
                       bi < times.length - 1 &&
+                      slotEndMinutes < windowEndMinutes &&
                       (r.grid[bi + 1]?.[dayIndex] ?? 0) === status &&
                       !nextIsBlockStart;
 
@@ -1453,7 +1462,7 @@ export function BrowseRooms({
                     // first slot). Every cell of the run resolves to the same key,
                     // so hovering any of them lights the entire block.
                     let bookingKey: string | null = null;
-                    if (myBooking && bi !== undefined) {
+                    if (myBooking) {
                       let start = bi;
                       // Walk back over same-status cells, but stop at a meeting
                       // boundary so two adjacent bookings get distinct hover keys.

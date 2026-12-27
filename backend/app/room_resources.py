@@ -160,10 +160,10 @@ async def room_layout(request: Request):
     return {"roomCountsByOffice": ROOM_LAYOUT_COUNTS_BY_OFFICE}
 
 
-def _time_labels() -> list[str]:
+def _time_labels(full_day: bool = False) -> list[str]:
     labels = []
-    cur = settings.business_start_hour * 60
-    end = settings.business_end_hour * 60
+    cur = 0 if full_day else settings.business_start_hour * 60
+    end = 24 * 60 if full_day else settings.business_end_hour * 60
     while cur < end:
         labels.append(f"{cur // 60:02d}:{cur % 60:02d}")
         cur += settings.slot_minutes
@@ -489,12 +489,18 @@ async def availability_grid(
         "",
         description="Comma-separated room emails; empty = all in-use rooms",
     ),
+    full_day: bool = Query(
+        False,
+        description="Return 00:00-24:00 instead of business hours only",
+    ),
 ):
     """Browse-grid data served from the room_availability cache.
 
     Same response shape as /api/schedule so the frontend grid is a drop-in swap.
     The cache stores full-day 15-min slots; here we fold them into the displayed
-    business-hours window at slot_minutes granularity. The cache is kept fresh by
+    business-hours window at slot_minutes granularity (or the whole day with
+    `full_day`, opt-in because the Mini App treats every returned time as
+    bookable). Both read the same cache rows. The cache is kept fresh by
     the background job (see graph_token_pool); a request only refreshes inline as
     a hard fallback when the cache is empty or very old. The user's personal
     calendar sync runs AFTER the response is sent — the grid never waits on it,
@@ -509,7 +515,7 @@ async def availability_grid(
     tz = ZoneInfo(settings.timezone)
     today = datetime.now(tz).date()
     day_list = [(today + timedelta(days=i)).isoformat() for i in range(days)]
-    times = _time_labels()
+    times = _time_labels(full_day)
     sub_per_slot = max(1, settings.slot_minutes // settings.availability_slot_minutes)
 
     sb = get_supabase()
@@ -629,6 +635,18 @@ async def availability_grid(
             #   5 = your scheduled. Instant days keep 0/1/2.
             schedule_day = any(s == -1 for s in slots)
             for ti, start in enumerate(base_idx):
+                # Fast path: most cells are free with nobody attached, so skip the
+                # attribution work below (keeps full_day cheap).
+                stop = start + sub_per_slot
+                cell = slots[start:stop]
+                idle = 1 not in cell if schedule_day else not any(cell)
+                if (
+                    idle
+                    and not any(slot_owner_ids[start:stop])
+                    and not any(slot_attendee_ids[start:stop])
+                ):
+                    api_grid[ti][di] = 3 if schedule_day else 0
+                    continue
                 owner_profile_id = next(
                     (
                         str(slot_owner_ids[start + k])

@@ -638,7 +638,7 @@ export const api = {
   // Same shape as schedule() — preferred for the browse grid.
   availability: (days: number, emails?: string, force?: boolean) =>
     req<ScheduleResponse>(
-      `/api/availability?days=${days}${emails ? `&emails=${encodeURIComponent(emails)}` : ""}${force ? "&sync=force" : ""}`
+      `/api/availability?days=${days}&full_day=true${emails ? `&emails=${encodeURIComponent(emails)}` : ""}${force ? "&sync=force" : ""}`
     ),
   // Live Graph query (kept as a fallback; needs a valid Graph token).
   schedule: (days: number, emails?: string) =>
