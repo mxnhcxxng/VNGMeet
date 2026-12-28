@@ -6,7 +6,7 @@ import { DEFAULT_LANGUAGE, LANGUAGE_STORAGE_KEY } from "@/lib/i18n";
 import type { Language } from "@/lib/api";
 
 export const metadata: Metadata = {
-  title: "VNG Meet — Meeting Rooms",
+  title: "VNG Meet",
   description: "Meeting room availability grid",
 };
 

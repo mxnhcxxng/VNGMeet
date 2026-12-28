@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -13,7 +12,6 @@ import {
   Button,
   Chip,
   EmptyState,
-  InputGroup,
   type Key,
   Label,
   ListBox,
@@ -23,7 +21,6 @@ import {
   Spinner,
   Tag,
   TagGroup,
-  TextField,
   toast,
   useFilter,
 } from "@heroui/react";
@@ -38,7 +35,7 @@ import {
   type UserProfileOption,
   type UserProfileOptions,
 } from "@/lib/api";
-import { Bars, Check, Copy, PencilToSquare } from "@gravity-ui/icons";
+import { Bars, PencilToSquare } from "@gravity-ui/icons";
 import { supabase, supabaseEnabled } from "@/lib/supabase";
 import { linkMicrosoft, relinkFromStoredSession } from "@/lib/linkMicrosoft";
 import { isZaloMiniAppFlow } from "@/lib/zaloReturn";
@@ -156,244 +153,312 @@ function parseRoute(pathname: string | null): {
 // The recap opens over the current view, so /recap is only a link into it.
 const isRecapPath = (pathname: string | null) => pathname === "/recap";
 
-const GRAPH_EXPLORER_URL =
-  "https://developer.microsoft.com/en-us/graph/graph-explorer";
+// Token-paste login is switched off: Microsoft is the only way in for now.
+// Kept commented out (here and in LoginScreen) so it can be brought back.
+// const GRAPH_EXPLORER_URL =
+//   "https://developer.microsoft.com/en-us/graph/graph-explorer";
+//
+// function CopyLinkButton({ text }: { text: string }) {
+//   const t = useT();
+//   const [copied, setCopied] = useState(false);
+//
+//   const copy = async () => {
+//     let ok = false;
+//
+//     if (navigator.clipboard && window.isSecureContext) {
+//       try {
+//         await navigator.clipboard.writeText(text);
+//         ok = true;
+//       } catch {
+//         /* fall through to the execCommand fallback below */
+//       }
+//     }
+//
+//     if (!ok) {
+//       // Fallback for non-secure contexts (e.g. http over a LAN IP) or when the
+//       // async clipboard API rejects.
+//       try {
+//         const textarea = document.createElement("textarea");
+//         textarea.value = text;
+//         textarea.style.position = "fixed";
+//         textarea.style.opacity = "0";
+//         document.body.appendChild(textarea);
+//         textarea.focus();
+//         textarea.select();
+//         ok = document.execCommand("copy");
+//         document.body.removeChild(textarea);
+//       } catch {
+//         /* ignore copy failures */
+//       }
+//     }
+//
+//     if (ok) {
+//       setCopied(true);
+//       window.setTimeout(() => setCopied(false), 1500);
+//     }
+//   };
+//
+//   return (
+//     <button
+//       type="button"
+//       aria-label={copied ? t("login.linkCopied") : t("login.copyLink")}
+//       onClick={copy}
+//       className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+//     >
+//       <Chip
+//         color="default"
+//         variant="soft"
+//         size="sm"
+//         className="inline-flex cursor-pointer items-center gap-1"
+//       >
+//         {copied ? <Check width={14} /> : <Copy width={14} />}
+//         <Chip.Label>{copied ? t("login.copied") : t("login.copy")}</Chip.Label>
+//       </Chip>
+//     </button>
+//   );
+// }
+//
+// function ArrowIcon({ direction }: { direction: "left" | "right" }) {
+//   return (
+//     <svg
+//       viewBox="0 0 24 24"
+//       fill="none"
+//       stroke="currentColor"
+//       strokeWidth={2}
+//       strokeLinecap="round"
+//       strokeLinejoin="round"
+//       className="size-6"
+//       aria-hidden
+//     >
+//       {direction === "left" ? (
+//         <>
+//           <path d="M19 12H5" />
+//           <path d="m12 19-7-7 7-7" />
+//         </>
+//       ) : (
+//         <>
+//           <path d="M5 12h14" />
+//           <path d="m12 5 7 7-7 7" />
+//         </>
+//       )}
+//     </svg>
+//   );
+// }
+//
+// function CarouselArrow({
+//   direction,
+//   label,
+//   onPress,
+// }: {
+//   direction: "left" | "right";
+//   label: string;
+//   onPress: () => void;
+// }) {
+//   return (
+//     <button
+//       type="button"
+//       aria-label={label}
+//       onClick={onPress}
+//       className="flex size-11 shrink-0 items-center justify-center rounded-full border border-white/50 text-white transition hover:bg-white/10 sm:size-14"
+//     >
+//       <ArrowIcon direction={direction} />
+//     </button>
+//   );
+// }
+//
+// // Full-bleed slide backgrounds exported from Figma (node 32:4966 / 32:4986 /
+// // 32:5113). Each image already bakes in the device mockup and highlight
+// // annotations at the design's 3:4 frame ratio, so it just needs to cover the
+// // panel with a dark gradient on top for the caption.
+// const SLIDE_BACKGROUNDS: Record<LoginStepKey, string> = {
+//   graph: "/auth/graph.webp",
+//   account: "/auth/account.webp",
+//   token: "/auth/token.webp",
+// };
+//
+// function SlideBackground({ stepKey }: { stepKey: LoginStepKey }) {
+//   return (
+//     // translateZ(0) + isolate promote this container to its own compositing
+//     // layer so the rounded clip survives while the <img> layers cross-fade —
+//     // otherwise the corner radius flickers off mid-transition.
+//     <div className="absolute inset-0 overflow-hidden [isolation:isolate] [transform:translateZ(0)] lg:rounded-l-[80px]">
+//       {(Object.keys(SLIDE_BACKGROUNDS) as LoginStepKey[]).map((key) => (
+//         <img
+//           key={key}
+//           src={SLIDE_BACKGROUNDS[key]}
+//           alt=""
+//           // All three slides stay mounted for the cross-fade, so they're all in
+//           // the viewport and loading="lazy" would be a no-op. fetchPriority is
+//           // the lever that actually works here: the visible slide wins the
+//           // connection, the two hidden ones trail behind it.
+//           fetchPriority={key === stepKey ? "high" : "low"}
+//           decoding="async"
+//           className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ease-out ${
+//             key === stepKey ? "opacity-100" : "opacity-0"
+//           }`}
+//         />
+//       ))}
+//       <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_0%,rgba(0,0,0,0.4)_79.24%)]" />
+//     </div>
+//   );
+// }
+//
+// type LoginStepKey = "graph" | "account" | "token";
+//
+// function buildLoginSteps(t: TFunction): {
+//   key: LoginStepKey;
+//   title: ReactNode;
+//   description: ReactNode;
+// }[] {
+//   return [
+//     {
+//       key: "graph",
+//       title: (
+//         <span className="flex flex-col items-start">
+//           <span>{t("login.graphTitlePre")}</span>
+//           <a
+//             href={GRAPH_EXPLORER_URL}
+//             target="_blank"
+//             rel="noreferrer"
+//             className="underline decoration-2 underline-offset-2 [text-underline-position:from-font] transition hover:text-white/80"
+//           >
+//             {t("login.graphLinkText")}
+//           </a>
+//         </span>
+//       ),
+//       description: (
+//         <div className="flex flex-col gap-0.5">
+//           <p className="hidden sm:block">{t("login.graphFallback")}</p>
+//           <div className="hidden items-center gap-2 sm:flex">
+//             <span className="break-all font-semibold">{GRAPH_EXPLORER_URL}</span>
+//             <CopyLinkButton text={GRAPH_EXPLORER_URL} />
+//           </div>
+//         </div>
+//       ),
+//     },
+//     {
+//       key: "account",
+//       title: t("login.accountTitle"),
+//       description: t("login.accountDesc"),
+//     },
+//     {
+//       key: "token",
+//       title: t("login.tokenTitle"),
+//       description: t("login.tokenDesc"),
+//     },
+//   ];
+// }
 
-function CopyLinkButton({ text }: { text: string }) {
-  const t = useT();
-  const [copied, setCopied] = useState(false);
+// Login artwork (Figma 697:8502). Every layer keeps its place from the 720×960
+// frame, as a percentage of a stage that follows the panel's height; on short,
+// wide panels it follows the width instead so the background still covers.
+const LOGIN_LAYERS: { src: string; x: number; y: number; w: number; h: number; className?: string }[] = [
+  { src: "background.webp", x: -122, y: 0, w: 1720, h: 960 },
+  { src: "screen-border-color.svg", x: 70.15, y: 70, w: 1715.668, h: 1142.65 },
+  { src: "screen-support.svg", x: 80.95, y: 80.43, w: 1694.089, h: 1127.009 },
+  { src: "screen-border.svg", x: 75.53, y: 75.21, w: 1704.878, h: 1137.437 },
+  // The app in the visitor's own theme.
+  { src: "screen-light.webp", x: 109.7, y: 103.89, w: 1636.54, h: 1027.951, className: "bg-white dark:hidden object-cover object-top [border-radius:1.27%_1.27%_0_0/2.03%_2.03%_0_0]" },
+  { src: "screen-dark.webp", x: 109.7, y: 103.89, w: 1636.54, h: 1027.951, className: "hidden bg-[#0c0e12] dark:block object-cover object-top [border-radius:1.27%_1.27%_0_0/2.03%_2.03%_0_0]" },
+  { src: "notch.svg", x: 810.18, y: 103.87, w: 236.49, h: 34.757 },
+  { src: "camera.svg", x: 915.45, y: 98.67, w: 25.057, h: 24.33 },
+];
 
-  const copy = async () => {
-    let ok = false;
-
-    if (navigator.clipboard && window.isSecureContext) {
-      try {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      } catch {
-        /* fall through to the execCommand fallback below */
-      }
-    }
-
-    if (!ok) {
-      // Fallback for non-secure contexts (e.g. http over a LAN IP) or when the
-      // async clipboard API rejects.
-      try {
-        const textarea = document.createElement("textarea");
-        textarea.value = text;
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.focus();
-        textarea.select();
-        ok = document.execCommand("copy");
-        document.body.removeChild(textarea);
-      } catch {
-        /* ignore copy failures */
-      }
-    }
-
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }
-  };
-
+function LoginArtwork() {
   return (
-    <button
-      type="button"
-      aria-label={copied ? t("login.linkCopied") : t("login.copyLink")}
-      onClick={copy}
-      className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-white/60"
-    >
-      <Chip
-        color="default"
-        variant="soft"
-        size="sm"
-        className="inline-flex cursor-pointer items-center gap-1"
-      >
-        {copied ? <Check width={14} /> : <Copy width={14} />}
-        <Chip.Label>{copied ? t("login.copied") : t("login.copy")}</Chip.Label>
-      </Chip>
-    </button>
-  );
-}
-
-function ArrowIcon({ direction }: { direction: "left" | "right" }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-6"
-      aria-hidden
-    >
-      {direction === "left" ? (
-        <>
-          <path d="M19 12H5" />
-          <path d="m12 19-7-7 7-7" />
-        </>
-      ) : (
-        <>
-          <path d="M5 12h14" />
-          <path d="m12 5 7 7-7 7" />
-        </>
-      )}
-    </svg>
-  );
-}
-
-function CarouselArrow({
-  direction,
-  label,
-  onPress,
-}: {
-  direction: "left" | "right";
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onPress}
-      className="flex size-11 shrink-0 items-center justify-center rounded-full border border-white/50 text-white transition hover:bg-white/10 sm:size-14"
-    >
-      <ArrowIcon direction={direction} />
-    </button>
-  );
-}
-
-// Full-bleed slide backgrounds exported from Figma (node 32:4966 / 32:4986 /
-// 32:5113). Each image already bakes in the device mockup and highlight
-// annotations at the design's 3:4 frame ratio, so it just needs to cover the
-// panel with a dark gradient on top for the caption.
-const SLIDE_BACKGROUNDS: Record<LoginStepKey, string> = {
-  graph: "/auth/graph.webp",
-  account: "/auth/account.webp",
-  token: "/auth/token.webp",
-};
-
-function SlideBackground({ stepKey }: { stepKey: LoginStepKey }) {
-  return (
-    // translateZ(0) + isolate promote this container to its own compositing
-    // layer so the rounded clip survives while the <img> layers cross-fade —
-    // otherwise the corner radius flickers off mid-transition.
-    <div className="absolute inset-0 overflow-hidden [isolation:isolate] [transform:translateZ(0)] lg:rounded-l-[80px]">
-      {(Object.keys(SLIDE_BACKGROUNDS) as LoginStepKey[]).map((key) => (
-        <img
-          key={key}
-          src={SLIDE_BACKGROUNDS[key]}
-          alt=""
-          // All three slides stay mounted for the cross-fade, so they're all in
-          // the viewport and loading="lazy" would be a no-op. fetchPriority is
-          // the lever that actually works here: the visible slide wins the
-          // connection, the two hidden ones trail behind it.
-          fetchPriority={key === stepKey ? "high" : "low"}
-          decoding="async"
-          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ease-out ${
-            key === stepKey ? "opacity-100" : "opacity-0"
-          }`}
-        />
-      ))}
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_0%,rgba(0,0,0,0.4)_79.24%)]" />
+    <div className="absolute inset-0 overflow-hidden [container-type:size]" aria-hidden>
+      <div className="absolute left-0 top-0 aspect-[3/4] w-[max(75cqh,60cqw)]">
+        {LOGIN_LAYERS.map((layer) => (
+          <img
+            key={layer.src}
+            src={`/auth/login/${layer.src}`}
+            alt=""
+            // Decode with the paint, or the laptop shows an empty screen first.
+            decoding="sync"
+            className={`absolute max-w-none ${layer.className ?? ""}`}
+            style={{
+              left: `${(layer.x / 720) * 100}%`,
+              top: `${(layer.y / 960) * 100}%`,
+              width: `${(layer.w / 720) * 100}%`,
+              height: `${(layer.h / 960) * 100}%`,
+            }}
+          />
+        ))}
+      </div>
+      <div className="absolute inset-x-0 bottom-0 h-[31.25%] bg-gradient-to-b from-[#fd784300] to-[#fd7843]" />
     </div>
   );
 }
 
-type LoginStepKey = "graph" | "account" | "token";
-
-function buildLoginSteps(t: TFunction): {
-  key: LoginStepKey;
-  title: ReactNode;
-  description: ReactNode;
-}[] {
-  return [
-    {
-      key: "graph",
-      title: (
-        <span className="flex flex-col items-start">
-          <span>{t("login.graphTitlePre")}</span>
-          <a
-            href={GRAPH_EXPLORER_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="underline decoration-2 underline-offset-2 [text-underline-position:from-font] transition hover:text-white/80"
-          >
-            {t("login.graphLinkText")}
-          </a>
-        </span>
-      ),
-      description: (
-        <div className="flex flex-col gap-0.5">
-          <p className="hidden sm:block">{t("login.graphFallback")}</p>
-          <div className="hidden items-center gap-2 sm:flex">
-            <span className="break-all font-semibold">{GRAPH_EXPLORER_URL}</span>
-            <CopyLinkButton text={GRAPH_EXPLORER_URL} />
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: "account",
-      title: t("login.accountTitle"),
-      description: t("login.accountDesc"),
-    },
-    {
-      key: "token",
-      title: t("login.tokenTitle"),
-      description: t("login.tokenDesc"),
-    },
-  ];
-}
+const LOCAL_DATA = process.env.NEXT_PUBLIC_LOCAL_DATA === "1";
 
 function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
   const t = useT();
-  const LOGIN_STEPS = buildLoginSteps(t);
-  const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [stepIndex, setStepIndex] = useState(0);
-  const currentStep = LOGIN_STEPS[stepIndex];
 
-  const goToStep = (direction: 1 | -1) => {
-    setStepIndex(
-      (current) =>
-        (current + direction + LOGIN_STEPS.length) % LOGIN_STEPS.length,
-    );
-  };
-
-  const submitToken = async () => {
+  const signIn = async () => {
     setBusy(true);
     setErr(null);
     try {
-      await api.setToken(token.trim());
-      onAuthed();
+      if (LOCAL_DATA) {
+        // No Microsoft in local-data mode: just open the sample session.
+        await api.setToken("local");
+        onAuthed();
+        return;
+      }
+      // Leaves the page for Microsoft on success.
+      const res = await api.signIn();
+      if (res?.error) throw res.error;
     } catch (e: any) {
-      setErr(
-        e.message === "UNAUTHENTICATED"
-          ? t("login.tokenInvalid")
-          : e.message,
-      );
-    } finally {
+      setErr(e.message);
       setBusy(false);
     }
   };
 
-  const handlePaste = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text.trim()) {
-        setToken(text.trim());
-        setErr(null);
-      }
-    } catch {
-      setErr(t("login.clipboardError"));
-    }
-  };
+  // --- Token-paste login (off) ---
+  // const LOGIN_STEPS = buildLoginSteps(t);
+  // const [token, setToken] = useState("");
+  // const [busy, setBusy] = useState(false);
+  // const [err, setErr] = useState<string | null>(null);
+  // const [stepIndex, setStepIndex] = useState(0);
+  // const currentStep = LOGIN_STEPS[stepIndex];
+
+  // const goToStep = (direction: 1 | -1) => {
+  //   setStepIndex(
+  //     (current) =>
+  //       (current + direction + LOGIN_STEPS.length) % LOGIN_STEPS.length,
+  //   );
+  // };
+
+  // const submitToken = async () => {
+  //   setBusy(true);
+  //   setErr(null);
+  //   try {
+  //     await api.setToken(token.trim());
+  //     onAuthed();
+  //   } catch (e: any) {
+  //     setErr(
+  //       e.message === "UNAUTHENTICATED"
+  //         ? t("login.tokenInvalid")
+  //         : e.message,
+  //     );
+  //   } finally {
+  //     setBusy(false);
+  //   }
+  // };
+
+  // const handlePaste = async () => {
+  //   try {
+  //     const text = await navigator.clipboard.readText();
+  //     if (text.trim()) {
+  //       setToken(text.trim());
+  //       setErr(null);
+  //     }
+  //   } catch {
+  //     setErr(t("login.clipboardError"));
+  //   }
+  // };
 
   return (
     <div className="min-h-[100dvh] bg-white dark:bg-[#0c0e12]">
@@ -403,7 +468,7 @@ function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
             className="flex w-full max-w-[480px] flex-col items-start gap-6"
             onSubmit={(event) => {
               event.preventDefault();
-              if (token.trim()) submitToken();
+              signIn();
             }}
           >
             <BrandIcon size={64} />
@@ -413,12 +478,10 @@ function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
                 {t("login.welcome")}
               </h1>
               <p className="text-base leading-6 text-[#535862] dark:text-[#94979c]">
-                <span className="lg:hidden">{t("login.welcomeDescMobile")}</span>
-                <span className="hidden lg:inline">
-                  {t("login.welcomeDesc")}
-                </span>
+                {t("login.welcomeDesc")}
               </p>
 
+              {/* Token-paste login (off)
               <TextField fullWidth>
                 <InputGroup variant="secondary">
                   <InputGroup.Input
@@ -442,9 +505,11 @@ function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
                   </InputGroup.Suffix>
                 </InputGroup>
               </TextField>
+              */}
             </div>
 
             <div className="flex w-full flex-col gap-3">
+              {/* Token-paste login (off)
               <Button
                 type="submit"
                 size="lg"
@@ -461,6 +526,7 @@ function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
                   t("login.authenticate")
                 )}
               </Button>
+              */}
 
               {err && (
                 <Chip color="danger" variant="soft" size="sm">
@@ -468,45 +534,31 @@ function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
                 </Chip>
               )}
 
-              {supabaseEnabled && (
-                <>
-                  <div className="flex items-center gap-3 text-xs font-medium text-[#94979c]">
-                    <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-                    {t("login.orSignInMicrosoft")}
-                    <div className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-                  </div>
-
-                  <Button
-                    type="button"
-                    size="lg"
-                    fullWidth
-                    variant="secondary"
-                    onPress={() => api.signIn()}
-                  >
-                    <span className="inline-flex items-center justify-center gap-2">
-                      <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden>
-                        <rect x="1" y="1" width="9" height="9" fill="#f25022" />
-                        <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-                        <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-                        <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-                      </svg>
-                      {t("login.withMicrosoft")}
-                      <Chip
-                        size="sm"
-                        variant="soft"
-                        className="border-none bg-[#f05a22]/15 text-[#f05a22]"
-                      >
-                        beta
-                      </Chip>
-                    </span>
-                  </Button>
-                </>
-              )}
+              <Button
+                type="submit"
+                size="lg"
+                fullWidth
+                variant="secondary"
+                isDisabled={busy || (!supabaseEnabled && !LOCAL_DATA)}
+              >
+                <span className="inline-flex items-center justify-center gap-2">
+                  <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden>
+                    <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+                    <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+                    <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+                    <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+                  </svg>
+                  {t("login.withMicrosoft")}
+                </span>
+              </Button>
             </div>
           </form>
         </section>
 
         <section className="relative min-h-[220px] overflow-hidden bg-default-100 text-white sm:min-h-[420px] lg:min-h-[520px] lg:rounded-l-[80px]">
+          <LoginArtwork />
+
+          {/* Token-paste login (off): step-by-step instructions
           <SlideBackground stepKey={currentStep.key} />
 
           <div className="absolute inset-x-5 bottom-5 flex items-end justify-center gap-3 sm:inset-x-10 sm:bottom-8 lg:inset-x-14 lg:bottom-14">
@@ -541,6 +593,7 @@ function LoginScreen({ onAuthed }: { onAuthed: () => void }) {
               />
             </div>
           </div>
+          */}
         </section>
       </main>
     </div>

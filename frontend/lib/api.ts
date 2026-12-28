@@ -4,6 +4,12 @@ export const API_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  // Local-data mode (npm run dev:local): answer from sample data in the browser,
+  // never from a server. Stripped from normal builds.
+  if (process.env.NEXT_PUBLIC_LOCAL_DATA === "1") {
+    const { localRequest } = await import("./localData");
+    return localRequest(path, init) as T;
+  }
   // Supabase path: attach the session JWT. Manual path: rely on the session cookie.
   const token = supabase
     ? (await supabase.auth.getSession()).data.session?.access_token

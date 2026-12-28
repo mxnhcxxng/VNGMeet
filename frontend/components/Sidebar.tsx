@@ -418,9 +418,9 @@ export function Sidebar({
     >
       {/* Brand */}
       <div className="flex items-center justify-between gap-2 px-5 pt-5">
-        <div className="flex items-center gap-[7.5px]">
-          <BrandIcon size={24} className="shrink-0" />
-          <span className="text-[18px] font-bold leading-6 text-[#181d27] dark:text-[#f7f7f7]">VNG MEET</span>
+        <div className="flex items-center gap-1">
+          <BrandIcon size={32} className="shrink-0" />
+          <span className="whitespace-nowrap font-['Advent_Pro'] text-2xl font-bold leading-8 text-[#181d27] dark:text-[#f7f7f7]">VNG Meet</span>
         </div>
         <button
           type="button"

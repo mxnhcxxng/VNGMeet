@@ -134,12 +134,12 @@ function isWeekendHeaderLabel(label: string) {
 const EVENT_BOOKED = {
   bg: "var(--event-booked-bg)",
   border: "var(--event-booked-border)",
-  title: "#b42318",
+  title: "var(--event-booked-title)",
 };
 const EVENT_MINE = {
   bg: "var(--event-mine-bg)",
   border: "var(--event-mine-border)",
-  title: "#087443",
+  title: "var(--event-mine-title)",
   time: "#099250",
   dot: "#16b364",
 };
@@ -148,7 +148,7 @@ const EVENT_MINE = {
 const EVENT_PENDING = {
   bg: "var(--event-pending-bg)",
   border: "var(--event-pending-border)",
-  title: "#b54708",
+  title: "var(--event-pending-title)",
   time: "#dc6803",
   dot: "#f79009",
 };
@@ -1511,9 +1511,17 @@ export function BrowseRooms({
                         }`}
                         style={{ height: SLOT_H }}
                       >
+                        {/* Inside a block, the fill covers the grid's slot line and
+                            redraws it in the block's own colour, so the line stays
+                            but no longer cuts through the fill and side borders. */}
                         <div
-                          className="h-full px-1.5"
-                          style={{ paddingTop: prevBusy ? 0 : 6, paddingBottom: nextBusy ? 0 : 6 }}
+                          className="px-1.5"
+                          style={{
+                            height: prevBusy ? "calc(100% + 1px)" : "100%",
+                            marginTop: prevBusy ? -1 : 0,
+                            paddingTop: prevBusy ? 0 : 6,
+                            paddingBottom: nextBusy ? 0 : 6,
+                          }}
                         >
                           <div
                             className={`h-full overflow-hidden px-2 transition-colors ${myBooking ? "my-booking-fill" : ""}`}
@@ -1525,7 +1533,9 @@ export function BrowseRooms({
                                 : palette.bg,
                               borderLeft: `1px solid ${palette.border}`,
                               borderRight: `1px solid ${palette.border}`,
-                              borderTop: prevBusy ? "none" : `1px solid ${palette.border}`,
+                              borderTop: prevBusy
+                                ? `1px ${onHour ? "solid" : "dashed"} color-mix(in oklab, ${palette.border} var(--event-line-strength), transparent)`
+                                : `1px solid ${palette.border}`,
                               borderBottom: nextBusy ? "none" : `1px solid ${palette.border}`,
                               borderTopLeftRadius: prevBusy ? 0 : 6,
                               borderTopRightRadius: prevBusy ? 0 : 6,

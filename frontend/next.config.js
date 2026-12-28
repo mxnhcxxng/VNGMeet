@@ -26,9 +26,12 @@ function readRootEnv(...keys) {
 
 const root = readRootEnv("SUPABASE_URL", "SUPABASE_ANON_KEY");
 
-const supabaseUrl =
+// Local-data mode must never reach the real Supabase project.
+const localData = process.env.NEXT_PUBLIC_LOCAL_DATA === "1";
+
+const supabaseUrl = localData ? "" :
   process.env.NEXT_PUBLIC_SUPABASE_URL || root.SUPABASE_URL || "";
-const supabaseAnonKey =
+const supabaseAnonKey = localData ? "" :
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || root.SUPABASE_ANON_KEY || "";
 
 const nextConfig = {

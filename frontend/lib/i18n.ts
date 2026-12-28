@@ -144,9 +144,9 @@ const en = {
     "Please tap the X to close this window and return to the VNG Meet Mini App",
 
   // --- Login --------------------------------------------------------------
-  "login.welcome": "Welcome to VNG Meet",
+  "login.welcome": "Easier room booking with VNG Meet",
   "login.welcomeDesc":
-    "Please read the instruction on the right side carefully to get the Microsoft Graph Access Token",
+    "Please sign in with your O365 account to continue",
   "login.welcomeDescMobile":
     "Please read the instruction below carefully to get the Microsoft Graph Access Token",
   "login.withMicrosoft": "Sign in with Microsoft",
@@ -927,9 +927,9 @@ const vi: Partial<Record<TranslationKey, string>> = {
   "settings.feedbackTitle": "Gửi ý kiến phản hồi",
 
   // --- Login --------------------------------------------------------------
-  "login.welcome": "Chào mừng đến với VNG Meet",
+  "login.welcome": "Đặt lịch dễ dàng hơn cùng VNG Meet",
   "login.welcomeDesc":
-    "Vui lòng đọc kỹ hướng dẫn bên phải để lấy Microsoft Graph Access Token",
+    "Vui lòng đăng nhập bằng tài khoản O365 để tiếp tục",
   "login.welcomeDescMobile":
     "Vui lòng đọc kỹ hướng dẫn bên dưới để lấy Microsoft Graph Access Token",
   "login.withMicrosoft": "Đăng nhập với Microsoft",
