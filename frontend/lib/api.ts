@@ -653,13 +653,12 @@ export const api = {
     ),
   // Caller's own booking history. The owner id is derived server-side from the
   // auth token, so this only ever returns the current user's rows.
-  myBookings: (opts?: { sort?: string; order?: "asc" | "desc" }) => {
-    const qs = new URLSearchParams();
-    if (opts?.sort) qs.set("sort", opts.sort);
-    if (opts?.order) qs.set("order", opts.order);
-    const q = qs.toString();
-    return req<{ bookings: Booking[] }>(`/api/bookings${q ? `?${q}` : ""}`);
-  },
+  // Newest first, a chunk at a time (the API returns at most 200 rows). `meta=0`
+  // skips the room metadata only the Mini App uses.
+  myBookings: (limit = 200, offset = 0) =>
+    req<{ bookings: Booking[]; has_more?: boolean }>(
+      `/api/bookings?sort=date&order=desc&meta=0&limit=${limit}&offset=${offset}`,
+    ),
   book: (payload: BookingRequest) =>
     req<BookingResult>("/api/bookings", {
       method: "POST",

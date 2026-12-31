@@ -18,7 +18,7 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
-from . import auth, availability, booking_schedule, graph
+from . import auth, availability, booking_schedule, graph, ratelimit
 from .app_context import (
     SCHEDULE_MAX_DURATION_MINUTES,
     _live_availability_horizon_end,
@@ -672,6 +672,13 @@ def _release_room_availability_owner(
         log.warning("could not release room_availability owner: %s", e)
 
 
+def _int_param(request: Request, name: str, default: int) -> int:
+    try:
+        return int(request.query_params.get(name, default))
+    except ValueError:
+        return default
+
+
 @router.get("/api/bookings")
 async def list_my_bookings(request: Request, background_tasks: BackgroundTasks):
     """Return the caller's own booking history.
@@ -684,6 +691,12 @@ async def list_my_bookings(request: Request, background_tasks: BackgroundTasks):
     # _booking_auth_context → get_graph_token → 401 cho user Zalo chưa liên kết
     # Microsoft, khiến Mini App tưởng hết phiên và đăng nhập lại (loop). Vẫn thử
     # lấy token để self-heal (best-effort); không có thì bỏ qua, vẫn trả lịch sử.
+    #
+    # Rate-limit per user before any DB / Graph work. Normal use is about one call
+    # a minute per open tab, plus one per 200 older rows.
+    identity_id, identity_email = _request_identity(request)
+    ratelimit.enforce("bookings_list", identity_id or identity_email or "", 60, 60)
+
     token: str | None = None
     try:
         token, _auth_user_id, user_profile_id, _email = await _booking_auth_context(
@@ -736,7 +749,21 @@ async def list_my_bookings(request: Request, background_tasks: BackgroundTasks):
     if sort_col != "created_at":
         query = query.order("created_at", desc=True)
 
-    rows = query.limit(200).execute().data or []
+    # Unique last key, so consecutive pages never overlap or skip a row.
+    query = query.order("id")
+
+    # Paging is opt-in: without params callers get the first 200 rows as before.
+    # One extra row tells whether there are older ones.
+    limit = min(max(_int_param(request, "limit", 200), 1), 200)
+    offset = max(_int_param(request, "offset", 0), 0)
+    rows = query.range(offset, offset + limit).execute().data or []
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+
+    # The web list polls this endpoint and doesn't show the room metadata below,
+    # so it opts out of the extra query.
+    if request.query_params.get("meta") == "0":
+        return {"bookings": rows, "has_more": has_more}
 
     # Bổ sung metadata phòng (ảnh / vị trí / office / map) cho mỗi dòng để Mini App
     # dựng card lịch sử + màn "Chi tiết lịch họp" mà không phải gọi thêm API. Web
@@ -748,7 +775,7 @@ async def list_my_bookings(request: Request, background_tasks: BackgroundTasks):
         r["image"] = (meta or {}).get("thumbnail_link")
         r["office"] = (meta or {}).get("office")
         r["map"] = (meta or {}).get("map_link")
-    return {"bookings": rows}
+    return {"bookings": rows, "has_more": has_more}
 
 
 def _format_room_location(meta: dict | None) -> str:

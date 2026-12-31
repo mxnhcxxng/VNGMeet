@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type Key } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Key,
+} from "react";
 import {
   Button,
   Chip,
@@ -8,6 +16,7 @@ import {
   ListBox,
   ListBoxItem,
   Pagination,
+  SearchField,
   Select,
   Table,
   TableBody,
@@ -16,13 +25,13 @@ import {
   TableContent,
   TableHeader,
   TableRow,
+  Tabs,
   Tooltip,
   toast,
 } from "@heroui/react";
 import {
   ArrowsRotateRight,
   Ban,
-  Sliders,
   Binoculars,
   Clock,
   Comments,
@@ -31,8 +40,9 @@ import {
 } from "@gravity-ui/icons";
 import { api, type Booking, type Room } from "@/lib/api";
 import { roomFlag } from "@/lib/roomFlags";
-import { useT } from "@/app/providers";
+import { useLanguage, useT } from "@/app/providers";
 import type { TFunction, TranslationKey } from "@/lib/i18n";
+import { CancelBookingModal } from "./CancelBookingModal";
 import { EditBookingModal } from "./EditBookingModal";
 import { patchUrlParams, readUrlParams } from "@/lib/urlState";
 
@@ -68,11 +78,20 @@ const STATUS_LABEL_KEY: Record<Booking["status"], TranslationKey> = {
   canceled: "bh.statusCanceled",
 };
 
-const PAGE_SIZE_OPTS = [
-  { value: "10", label: "10" },
-  { value: "20", label: "20" },
-  { value: "50", label: "50" },
-];
+// By default a page holds exactly as many rows as fit the screen, so the table
+// never leaves a blank gap above the pagination bar. The fixed sizes are only
+// offered when they're longer than that (the list then scrolls).
+const PAGE_SIZE_OPTS = [20, 50, 100];
+// Heights of the table's header and of its one-line rows (see the TableCell
+// classes below); rows stretch slightly to absorb the remainder.
+const TABLE_HEADER_HEIGHT = 36;
+const MIN_ROW_HEIGHT = 57;
+const MIN_FIT_ROWS = 5;
+// Tighter cells below `xl`, so all six columns fit beside the sidebar.
+const TABLE_CLASS =
+  "hidden lg:block max-xl:[&_td]:px-2 max-xl:[&_th]:px-2 max-xl:[&_th:first-child]:pl-4";
+// Phones show cards in a scrolling list, where fitting the screen makes no sense.
+const CARDS_PER_PAGE = 10;
 
 // Background poll cadence. Matches the backend calendar-sync throttle (~1/min),
 // so polling faster wouldn't surface fresher room responses anyway.
@@ -83,55 +102,82 @@ const REFRESH_INTERVAL_MS = 60 * 1000;
 // on logout to drop another user's data.
 let cachedBookings: Booking[] | null = null;
 
-type SortState = { column: string; direction: "ascending" | "descending" };
+// The newest bookings load first; older ones are fetched a chunk at a time, only
+// once the user gets to them (see `needsOlder`).
+const CHUNK_SIZE = 200;
+let cachedChunks = 1;
+let cachedHasMore = false;
 
-// Default sort mirrors the backend default (newest first).
-const DEFAULT_SORT: SortState = { column: "date", direction: "descending" };
-let cachedSort: SortState = DEFAULT_SORT;
+const fetchChunk = (index: number) =>
+  api.myBookings(CHUNK_SIZE, index * CHUNK_SIZE);
+
+type SortState = { column: string; direction: "ascending" | "descending" };
 
 export function clearBookingHistoryCache() {
   cachedBookings = null;
-  cachedSort = DEFAULT_SORT;
+  cachedChunks = 1;
+  cachedHasMore = false;
 }
 
-type Option = { value: string; label: string };
+// Every booking is in exactly one group besides "all".
+const TABS = ["all", "upcoming", "past", "canceled"] as const;
+type TabKey = (typeof TABS)[number];
+const TAB_LABEL_KEY: Record<TabKey, TranslationKey> = {
+  all: "bh.all",
+  upcoming: "bh.tabUpcoming",
+  past: "bh.tabPast",
+  canceled: "bh.tabCanceled",
+};
 
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: Option[];
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
-      <span className="whitespace-nowrap text-sm text-[#71717a] dark:text-[#94979c]">{label}</span>
-      <Select
-        aria-label={label}
-        variant="secondary"
-        selectedKey={value}
-        onSelectionChange={(k) => onChange(String(k))}
-      >
-        <Select.Trigger className="w-full sm:w-auto sm:min-w-[110px]">
-          <Select.Value />
-          <Select.Indicator />
-        </Select.Trigger>
-        <Select.Popover>
-          <ListBox>
-            {options.map((o) => (
-              <ListBoxItem key={o.value} id={o.value}>
-                {o.label}
-              </ListBoxItem>
-            ))}
-          </ListBox>
-        </Select.Popover>
-      </Select>
-    </div>
+function bookingTab(b: Booking): Exclude<TabKey, "all"> {
+  if (b.status === "canceled" || b.status === "failed") return "canceled";
+  return b.status === "finished" || isPastBooking(b) ? "past" : "upcoming";
+}
+
+// Upcoming meetings read best nearest-first, everything else newest-first.
+function defaultSort(tab: TabKey): SortState {
+  return {
+    column: "date",
+    direction: tab === "upcoming" ? "ascending" : "descending",
+  };
+}
+
+// "2026-12-28" -> "T2, 28/12/2026" ("Hôm nay, …" for today).
+function formatDate(iso: string, t: TFunction): string {
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  const day =
+    d.toDateString() === new Date().toDateString()
+      ? t("common.today")
+      : t(`admin.weekday.${(d.getDay() + 6) % 7}` as TranslationKey);
+  return `${day}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+// Case- and accent-insensitive, so "hop" finds "Họp".
+function fold(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase();
+}
+
+// Every word must appear in the room, subject or date. Dates typed without
+// leading zeros ("7/1") are padded to match the displayed "07/01/2027".
+function matchesQuery(b: Booking, query: string, t: TFunction): boolean {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const text = fold(
+    `${b.room_name || b.room_email} ${b.subject ?? ""} ${formatDate(b.date, t)}`,
   );
+  return words.every((w) =>
+    text.includes(w.includes("/") ? w.replace(/\b\d\b/g, "0$&") : w),
+  );
+}
+
+// Later lists win, so a refetched booking replaces its older copy.
+function mergeBookings(...lists: Booking[][]): Booking[] {
+  return [...new Map(lists.flat().map((b) => [b.id, b])).values()];
 }
 
 // Build a compact page list with ellipses, e.g. [1, '...', 4, 5, 6, '...', 12].
@@ -178,7 +224,7 @@ function bookingActionsDisabled(b: Booking): boolean {
 // icon. Each icon keeps its own label available on hover so no info is lost.
 function bookingIndicators(
   b: Booking,
-  t: TFunction
+  t: TFunction,
 ): { key: string; Icon: typeof Clock; label: string }[] {
   const out: { key: string; Icon: typeof Clock; label: string }[] = [];
   if (b.booking_type === "scheduled")
@@ -188,27 +234,6 @@ function bookingIndicators(
   if (b.method === "chatbot")
     out.push({ key: "method", Icon: Comments, label: t("bh.methodChatbot") });
   return out;
-}
-
-function withinTimeRange(dateStr: string, range: string): boolean {
-  if (range === "all") return true;
-  const d = new Date(dateStr + "T00:00:00");
-  if (Number.isNaN(d.getTime())) return true;
-  const now = new Date();
-  if (range === "this_month") {
-    return (
-      d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
-    );
-  }
-  // this_week: Monday–Sunday containing today.
-  const day = (now.getDay() + 6) % 7; // 0 = Monday
-  const monday = new Date(now);
-  monday.setHours(0, 0, 0, 0);
-  monday.setDate(now.getDate() - day);
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  sunday.setHours(23, 59, 59, 999);
-  return d >= monday && d <= sunday;
 }
 
 // Mobile rendering of one booking. The desktop table's six columns can't fit a
@@ -262,7 +287,8 @@ function BookingCard({
           {booking.room_name || booking.room_email}
         </span>
         <span className="tabular-nums">
-          {booking.date} · {booking.start_time} – {booking.end_time}
+          {formatDate(booking.date, t)} · {booking.start_time} –{" "}
+          {booking.end_time}
         </span>
       </div>
 
@@ -292,35 +318,9 @@ function BookingCard({
   );
 }
 
-// Placeholder layout — uses HeroUI's table as-is. Styling to be refined later.
 export function BookingHistory() {
   const t = useT();
-  const TIME_RANGE_OPTS = [
-    { value: "all", label: t("bh.all") },
-    { value: "this_week", label: t("bh.thisWeek") },
-    { value: "this_month", label: t("bh.thisMonth") },
-  ];
-  const STATUS_OPTS = [
-    { value: "all", label: t("bh.all") },
-    { value: "success", label: t("bh.statusSuccess") },
-    { value: "ok", label: t("bh.statusAwaiting") },
-    { value: "pending", label: t("bh.statusPending") },
-    { value: "ongoing", label: t("bh.statusOngoing") },
-    { value: "finished", label: t("bh.statusFinished") },
-    { value: "failed", label: t("bh.statusFailed") },
-    { value: "canceled", label: t("bh.statusCanceled") },
-  ];
-  const TYPE_OPTS = [
-    { value: "all", label: t("bh.all") },
-    { value: "instant", label: t("bh.typeInstant") },
-    { value: "scheduled", label: t("bh.typeScheduled") },
-    { value: "scout", label: t("bh.typeScout") },
-  ];
-  const METHOD_OPTS = [
-    { value: "all", label: t("bh.all") },
-    { value: "manual", label: t("bh.methodManual") },
-    { value: "chatbot", label: t("bh.methodChatbot") },
-  ];
+  const { language } = useLanguage();
   const [bookings, setBookings] = useState<Booking[]>(cachedBookings ?? []);
   const [loading, setLoading] = useState(cachedBookings === null);
   const [error, setError] = useState<string | null>(null);
@@ -331,38 +331,66 @@ export function BookingHistory() {
   // is never part of the server-rendered HTML.
   const [initialParams] = useState(() => readUrlParams());
 
-  // Filters (mock — client-side for now, move to BE later).
-  const [timeRange, setTimeRange] = useState(
-    () => initialParams.get("range") ?? "all",
-  );
-  const [status, setStatus] = useState(() => initialParams.get("status") ?? "all");
-  const [bookingType, setBookingType] = useState(
-    () => initialParams.get("type") ?? "all",
-  );
-  const [method, setMethod] = useState(() => initialParams.get("method") ?? "all");
+  const [tab, setTab] = useState<TabKey>(() => {
+    const value = initialParams.get("tab") as TabKey;
+    return TABS.includes(value) ? value : "all";
+  });
+  const [query, setQuery] = useState(() => initialParams.get("q") ?? "");
 
-  // Sorting is applied server-side (the API re-orders the rows). The ref lets
-  // the stable `load` callback read the latest descriptor without re-creating.
-  const [sortDescriptor, setSortDescriptor] = useState<SortState>(() => {
+  // null = the tab's default order.
+  const [sort, setSort] = useState<SortState | null>(() => {
     const column = initialParams.get("sort");
-    if (!column) return cachedSort;
+    if (!column) return null;
     return {
       column,
-      direction: initialParams.get("order") === "asc" ? "ascending" : "descending",
+      direction:
+        initialParams.get("order") === "asc" ? "ascending" : "descending",
     };
   });
-  const sortRef = useRef(sortDescriptor);
-  sortRef.current = sortDescriptor;
+  const sortDescriptor = sort ?? defaultSort(tab);
 
-  // Pagination.
-  const [pageSize, setPageSize] = useState(() => {
+  // Pagination. The position is kept as a row index rather than a page number so
+  // the same rows stay in view when the page size follows a window resize.
+  const [chosenSize, setChosenSize] = useState<number | null>(() => {
     const n = Number(initialParams.get("size"));
-    return PAGE_SIZE_OPTS.some((o) => Number(o.value) === n) ? n : 10;
+    return PAGE_SIZE_OPTS.includes(n) ? n : null;
   });
-  const [page, setPage] = useState(() => {
-    const n = Number(initialParams.get("page"));
-    return Number.isInteger(n) && n >= 1 ? n : 1;
+  const [firstRow, setFirstRow] = useState(() => {
+    const n = Number(initialParams.get("from"));
+    return Number.isInteger(n) && n >= 1 ? n - 1 : 0;
   });
+
+  // Measure the list area to know how many table rows fill it.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({
+    rows: CARDS_PER_PAGE,
+    rowHeight: MIN_ROW_HEIGHT,
+  });
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const measure = () => {
+      // Same breakpoint as the `lg:` classes that swap the cards for the table.
+      const isTable = window.matchMedia("(min-width: 1024px)").matches;
+      const space = el.clientHeight - TABLE_HEADER_HEIGHT;
+      const rows = isTable
+        ? Math.max(MIN_FIT_ROWS, Math.floor(space / MIN_ROW_HEIGHT))
+        : CARDS_PER_PAGE;
+      const rowHeight = Math.max(MIN_ROW_HEIGHT, Math.floor(space / rows));
+      setFit((prev) =>
+        prev.rows === rows && prev.rowHeight === rowHeight
+          ? prev
+          : { rows, rowHeight },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const fitsScreen = chosenSize === null || chosenSize <= fit.rows;
+  const pageSize = fitsScreen ? fit.rows : chosenSize;
+  const rowHeight = fitsScreen ? fit.rowHeight : MIN_ROW_HEIGHT;
 
   // Rooms by email so the edit card can show the photo and room chips.
   const [roomsByEmail, setRoomsByEmail] = useState<Record<string, Room>>({});
@@ -373,21 +401,37 @@ export function BookingHistory() {
   const [cancelLoading, setCancelLoading] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
+  const [hasMore, setHasMore] = useState(cachedHasMore);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const loadingOlderRef = useRef(false);
+  const store = useCallback(
+    (rows: Booking[], chunks: number, more: boolean) => {
+      cachedBookings = rows;
+      cachedChunks = chunks;
+      cachedHasMore = more;
+      setBookings(rows);
+      setHasMore(more);
+      setOlderFailed(false);
+    },
+    [],
+  );
+
+  // Full refetch of everything loaded so far.
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const s = sortRef.current;
-      const res = await api.myBookings({
-        sort: s.column,
-        order: s.direction === "ascending" ? "asc" : "desc",
-      });
-      cachedBookings = res.bookings;
-      cachedSort = s;
-      setBookings(res.bookings);
+      const chunks = await Promise.all(
+        Array.from({ length: cachedChunks }, (_, i) => fetchChunk(i)),
+      );
+      store(
+        mergeBookings(...chunks.map((c) => c.bookings)),
+        chunks.length,
+        chunks[chunks.length - 1].has_more ?? false,
+      );
     } catch (e: any) {
       const expired = e.message === "UNAUTHENTICATED";
-      setError(expired ? t("bh.sessionExpired") : e.message);
+      setError(expired ? t("bh.sessionExpired") : t("bh.loadFailedDesc"));
       toast.danger(t("bh.loadFailed"), {
         description: expired
           ? t("bh.loadFailedAuthDesc")
@@ -396,23 +440,42 @@ export function BookingHistory() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [store]);
 
   // Silent background refetch — updates the rows in place without the skeleton or
   // the dimmed-loading state, so it never interrupts what the user is doing.
+  // Only the newest chunk is polled: older bookings no longer change.
   const silentRefresh = useCallback(async () => {
-    const s = sortRef.current;
     try {
-      const res = await api.myBookings({
-        sort: s.column,
-        order: s.direction === "ascending" ? "asc" : "desc",
-      });
-      cachedBookings = res.bookings;
-      setBookings(res.bookings);
+      const res = await fetchChunk(0);
+      store(
+        mergeBookings(cachedBookings ?? [], res.bookings),
+        cachedChunks,
+        cachedChunks === 1 ? (res.has_more ?? false) : cachedHasMore,
+      );
+      setError(null);
     } catch {
       /* keep showing current rows; manual refresh surfaces errors */
     }
-  }, []);
+  }, [store]);
+
+  const loadOlder = useCallback(async () => {
+    if (loadingOlderRef.current) return;
+    loadingOlderRef.current = true;
+    const index = cachedChunks;
+    try {
+      const res = await fetchChunk(index);
+      store(
+        mergeBookings(cachedBookings ?? [], res.bookings),
+        index + 1,
+        res.has_more ?? false,
+      );
+    } catch {
+      setOlderFailed(true); // retried after the next successful refresh
+    } finally {
+      loadingOlderRef.current = false;
+    }
+  }, [store]);
 
   useEffect(() => {
     if (cachedBookings === null) {
@@ -434,7 +497,10 @@ export function BookingHistory() {
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") silentRefresh();
     };
-    const interval = window.setInterval(refreshWhenVisible, REFRESH_INTERVAL_MS);
+    const interval = window.setInterval(
+      refreshWhenVisible,
+      REFRESH_INTERVAL_MS,
+    );
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       window.clearInterval(interval);
@@ -471,7 +537,7 @@ export function BookingHistory() {
       const msg = String(e?.message ?? e);
       const expired = msg === "UNAUTHENTICATED";
       setCancelError(
-        expired ? t("bh.cancelErrorAuth") : t("bh.cancelErrorGeneric", { msg })
+        expired ? t("bh.cancelErrorAuth") : t("bh.cancelErrorGeneric", { msg }),
       );
       toast.danger(t("bh.cancelFailed"), {
         description: expired
@@ -483,177 +549,165 @@ export function BookingHistory() {
     }
   }, [canceling, load]);
 
-  const handleSortChange = useCallback(
-    (desc: { column?: Key; direction?: "ascending" | "descending" }) => {
-      const next: SortState = {
-        column: String(desc.column ?? DEFAULT_SORT.column),
-        direction: desc.direction ?? "ascending",
-      };
-      setSortDescriptor(next);
-      sortRef.current = next;
-      load();
-    },
-    [load]
-  );
+  // Any change to what's listed starts again from the first row.
+  const changeTab = (next: TabKey) => {
+    setTab(next);
+    setSort(null);
+    setFirstRow(0);
+  };
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setFirstRow(0);
+  };
+  const handleSortChange = (desc: {
+    column?: Key;
+    direction?: "ascending" | "descending";
+  }) => {
+    setSort({
+      column: String(desc.column ?? "date"),
+      direction: desc.direction ?? "ascending",
+    });
+    setFirstRow(0);
+  };
 
-  const filtered = useMemo(
-    () =>
-      bookings.filter(
+  const { column: sortColumn, direction: sortDirection } = sortDescriptor;
+  const filtered = useMemo(() => {
+    const when = (b: Booking) => `${b.date} ${b.start_time}`;
+    const sortValue = (b: Booking) => {
+      switch (sortColumn) {
+        case "room":
+          return b.room_name || b.room_email;
+        case "time":
+          return b.start_time;
+        case "subject":
+          return b.subject ?? "";
+        case "status":
+          return STATUS_LABEL_KEY[b.status]
+            ? t(STATUS_LABEL_KEY[b.status])
+            : b.status;
+        default:
+          return when(b);
+      }
+    };
+    const dir = sortDirection === "ascending" ? 1 : -1;
+    return bookings
+      .filter(
         (b) =>
-          (status === "all" || b.status === status) &&
-          (bookingType === "all" || b.booking_type === bookingType) &&
-          (method === "all" || b.method === method) &&
-          withinTimeRange(b.date, timeRange)
-      ),
-    [bookings, status, bookingType, method, timeRange]
-  );
-
-  // Reset to first page whenever the result set or page size changes — but skip
-  // the very first run so a page hydrated from the URL isn't clobbered on mount.
-  const filtersMountedRef = useRef(false);
-  useEffect(() => {
-    if (!filtersMountedRef.current) {
-      filtersMountedRef.current = true;
-      return;
-    }
-    setPage(1);
-  }, [status, bookingType, method, timeRange, pageSize]);
-
-  // On phones the four filter selects collapse behind a "Filters" toggle so the
-  // list itself keeps the screen — same pattern as the browse date bar.
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const activeFilterCount = [status, bookingType, method, timeRange].filter(
-    (value) => value !== "all",
-  ).length;
+          (tab === "all" || bookingTab(b) === tab) && matchesQuery(b, query, t),
+      )
+      .sort(
+        (a, b) =>
+          dir * sortValue(a).localeCompare(sortValue(b), language) ||
+          when(b).localeCompare(when(a)),
+      );
+  }, [bookings, query, tab, sortColumn, sortDirection, language, t]);
 
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(page, totalPages);
+  const safePage = Math.min(Math.floor(firstRow / pageSize) + 1, totalPages);
   const startIdx = (safePage - 1) * pageSize;
   const pageItems = filtered.slice(startIdx, startIdx + pageSize);
-  const rangeStart = total === 0 ? 0 : startIdx + 1;
   const rangeEnd = Math.min(startIdx + pageSize, total);
 
-  // Mirror the current filters / sort / pagination back into the URL. Defaults
-  // are written as null so they drop out and the URL stays clean. safePage (not
-  // the raw page) keeps the URL in step with what's actually shown.
+  // Older bookings are needed on the last loaded page, or when the newest ones
+  // alone can't answer (search, any order but newest-first). Upcoming meetings
+  // are all loaded as soon as a past one is.
+  const needsOlder =
+    hasMore &&
+    !loading &&
+    !olderFailed &&
+    (tab === "upcoming"
+      ? !bookings.some(isPastBooking)
+      : query.trim() !== "" ||
+        sortColumn !== "date" ||
+        sortDirection === "ascending" ||
+        safePage >= totalPages);
+  useEffect(() => {
+    if (needsOlder) loadOlder();
+  }, [needsOlder, bookings, loadOlder]);
+
+  const goToPage = (page: number) => {
+    setFirstRow((page - 1) * pageSize);
+    listRef.current?.scrollTo({ top: 0 });
+  };
+
+  // Mirror the current view back into the URL. Defaults are written as null so
+  // they drop out and the URL stays clean.
   useEffect(() => {
     patchUrlParams({
-      status: status === "all" ? null : status,
-      type: bookingType === "all" ? null : bookingType,
-      method: method === "all" ? null : method,
-      range: timeRange === "all" ? null : timeRange,
-      sort:
-        sortDescriptor.column === DEFAULT_SORT.column &&
-        sortDescriptor.direction === DEFAULT_SORT.direction
-          ? null
-          : sortDescriptor.column,
-      order:
-        sortDescriptor.column === DEFAULT_SORT.column &&
-        sortDescriptor.direction === DEFAULT_SORT.direction
-          ? null
-          : sortDescriptor.direction === "ascending"
-            ? "asc"
-            : "desc",
-      size: pageSize === 10 ? null : String(pageSize),
-      page: safePage <= 1 ? null : String(safePage),
+      tab: tab === "all" ? null : tab,
+      q: query.trim() || null,
+      sort: sort?.column,
+      order: sort && (sort.direction === "ascending" ? "asc" : "desc"),
+      size: chosenSize === null ? null : String(chosenSize),
+      from: startIdx === 0 ? null : String(startIdx + 1),
     });
-  }, [
-    status,
-    bookingType,
-    method,
-    timeRange,
-    sortDescriptor,
-    pageSize,
-    safePage,
-  ]);
+  }, [tab, query, sort, chosenSize, startIdx]);
 
   // Show the skeleton table only on the very first load. Subsequent refetches
   // (sort / refresh) keep the existing rows on screen and just dim them, so the
   // table doesn't flash an empty state on every sort.
   const initialLoading = loading && bookings.length === 0;
-  // Placeholder rows for the loading skeleton — mirrors the page size (capped)
-  // so the table fills roughly the same height it will once data arrives.
+  // Placeholder rows for the loading skeleton: one screenful.
   const skeletonRows = useMemo(
     () =>
-      Array.from({ length: Math.min(pageSize, 10) }, (_, i) => ({
+      Array.from({ length: fit.rows }, (_, i) => ({
         id: `skeleton-${i}`,
       })),
-    [pageSize]
-  );
-
-  // Rendered twice (phone bar + desktop filter row) with different visibility
-  // classes, so the button itself is defined once here.
-  const renderRefreshButton = (className: string) => (
-    <Button
-      isIconOnly
-      size="sm"
-      variant="tertiary"
-      aria-label={t("bh.refresh")}
-      className={className}
-      onPress={load}
-      isDisabled={loading}
-    >
-      <ArrowsRotateRight width={16} height={16} />
-    </Button>
+    [fit.rows],
   );
 
   return (
     <div className="flex h-full flex-col gap-3 p-3 sm:gap-4 sm:p-4">
-      {/* Filter bar — a 2-up grid on phones, one wrapping row from `sm` up
-          (`sm:contents` dissolves the grid so the filters rejoin that row). */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-5 sm:gap-y-3 sm:px-4">
-        {/* Phone-only bar: opens the filter grid and carries the refresh action
-            so the collapsed state costs a single row. */}
-        <div className="flex items-center gap-2 sm:hidden">
-          <button
-            type="button"
-            aria-expanded={filtersOpen}
-            onClick={() => setFiltersOpen((open) => !open)}
-            className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium text-[#18181b] transition-colors dark:text-[#f7f7f7] ${
-              filtersOpen ? "bg-[var(--default)]" : "hover:bg-[var(--default)]"
-            }`}
-          >
-            <Sliders width={16} height={16} />
-            {t("common.filters")}
-            {activeFilterCount > 0 && (
-              <span className="flex size-5 items-center justify-center rounded-full bg-[var(--accent)] text-[11px] font-semibold text-[var(--accent-foreground)]">
-                {activeFilterCount}
-              </span>
-            )}
-          </button>
-          {renderRefreshButton("ml-auto rounded-full")}
-        </div>
-
-        <div
-          className={`${filtersOpen ? "grid" : "hidden"} grid-cols-2 gap-x-3 gap-y-2 sm:contents`}
+      {/* Wraps on phones: tabs on their own row, search + refresh below. */}
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <Tabs
+          className="w-full min-w-0 xl:w-auto"
+          selectedKey={tab}
+          onSelectionChange={(k) => changeTab(k as TabKey)}
         >
-        <FilterSelect
-          label={t("bh.filterTimeRange")}
-          value={timeRange}
-          onChange={setTimeRange}
-          options={TIME_RANGE_OPTS}
-        />
-        <FilterSelect
-          label={t("bh.filterStatus")}
-          value={status}
-          onChange={setStatus}
-          options={STATUS_OPTS}
-        />
-        <FilterSelect
-          label={t("bh.filterType")}
-          value={bookingType}
-          onChange={setBookingType}
-          options={TYPE_OPTS}
-        />
-        <FilterSelect
-          label={t("bh.filterMethod")}
-          value={method}
-          onChange={setMethod}
-          options={METHOD_OPTS}
-        />
-        </div>
-        {renderRefreshButton("ml-auto hidden rounded-full sm:flex")}
+          <Tabs.ListContainer className="overflow-x-auto [scrollbar-width:none]">
+            <Tabs.List aria-label={t("bh.tableLabel")}>
+              {TABS.map((key) => (
+                <Tabs.Tab
+                  key={key}
+                  id={key}
+                  className="whitespace-nowrap max-sm:px-2"
+                >
+                  {t(TAB_LABEL_KEY[key])}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
+        <SearchField
+          aria-label={t("bh.searchPlaceholder")}
+          variant="secondary"
+          className="min-w-0 flex-1 xl:ml-auto xl:max-w-[320px]"
+          value={query}
+          onChange={changeQuery}
+        >
+          <SearchField.Group>
+            <SearchField.SearchIcon />
+            <SearchField.Input
+              className="min-w-0"
+              placeholder={t("bh.searchPlaceholder")}
+            />
+            <SearchField.ClearButton />
+          </SearchField.Group>
+        </SearchField>
+        <Button
+          isIconOnly
+          size="sm"
+          variant="tertiary"
+          aria-label={t("bh.refresh")}
+          className="shrink-0 rounded-full"
+          onPress={load}
+          isDisabled={loading}
+        >
+          <ArrowsRotateRight width={16} height={16} />
+        </Button>
       </div>
 
       {error && (
@@ -662,172 +716,200 @@ export function BookingHistory() {
         </div>
       )}
 
-      {initialLoading ? (
-        <div className="min-h-0 flex-1 overflow-auto" aria-hidden>
-          <div className="flex flex-col gap-3 lg:hidden">
-            {skeletonRows.map((row) => (
-              <div
-                key={row.id}
-                className="flex flex-col gap-3 rounded-2xl border border-[color:var(--separator)] bg-white p-4 dark:bg-[#13161b]"
-              >
-                <div className="h-4 w-2/3 animate-pulse rounded-full bg-default" />
-                <div className="h-3 w-1/2 animate-pulse rounded-full bg-default" />
-                <div className="h-3 w-2/5 animate-pulse rounded-full bg-default" />
-              </div>
-            ))}
-          </div>
-          <Table variant="secondary" className="hidden lg:block">
-            <TableContent aria-label={t("bh.tableLabel")}>
-              <TableHeader>
-                <TableColumn id="date" isRowHeader>
-                  {t("bh.colDate")}
-                </TableColumn>
-                <TableColumn id="room">{t("bh.colRoom")}</TableColumn>
-                <TableColumn id="time">{t("bh.colTime")}</TableColumn>
-                <TableColumn id="subject">{t("bh.colSubject")}</TableColumn>
-                <TableColumn id="status">{t("bh.colStatus")}</TableColumn>
-                <TableColumn id="actions">{t("bh.colActions")}</TableColumn>
-              </TableHeader>
-              <TableBody items={skeletonRows}>
-                {(row) => (
-                  <TableRow id={row.id}>
-                    <TableCell>
-                      <div className="h-3 w-20 animate-pulse rounded-full bg-default" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="h-3 w-28 animate-pulse rounded-full bg-default" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="h-3 w-24 animate-pulse rounded-full bg-default" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="h-3 w-40 animate-pulse rounded-full bg-default" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="h-5 w-16 animate-pulse rounded-full bg-default" />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <div className="size-8 animate-pulse rounded-full bg-default" />
-                        <div className="size-8 animate-pulse rounded-full bg-default" />
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </TableContent>
-          </Table>
-        </div>
-      ) : (
-        <>
-          {total === 0 ? (
-            <EmptyState className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 py-0 text-center">
-              <Magnifier
-                width={28}
-                height={28}
-                className="mb-2 text-[#a4a7ae] dark:text-[#94979c]"
-              />
-              <p className="text-base font-semibold text-[#181d27] dark:text-[#f7f7f7]">
-                {t("bh.noResults")}
-              </p>
-              <p className="text-sm text-[#71717a] dark:text-[#94979c]">
-                {t("bh.noResultsHint")}
-              </p>
-            </EmptyState>
-          ) : (
-            <div
-              className={`min-h-0 flex-1 overflow-auto transition-opacity duration-200 ${
-                loading ? "pointer-events-none opacity-60" : "opacity-100"
-              }`}
-            >
-              <div className="flex flex-col gap-3 lg:hidden">
-                {pageItems.map((b) => (
-                  <BookingCard
-                    key={b.id}
-                    booking={b}
-                    t={t}
-                    onEdit={() => setEditing(b)}
-                    onCancel={() => {
-                      setCancelError(null);
-                      setCanceling(b);
-                    }}
-                  />
-                ))}
-              </div>
-
-              <Table variant="secondary" className="hidden lg:block">
-                <TableContent
-                  aria-label={t("bh.tableLabel")}
-                  sortDescriptor={sortDescriptor}
-                  onSortChange={handleSortChange}
+      <div
+        ref={listRef}
+        className={`min-h-0 flex-1 overflow-auto transition-opacity duration-200 ${
+          loading && !initialLoading
+            ? "pointer-events-none opacity-60"
+            : "opacity-100"
+        }`}
+      >
+        {initialLoading ? (
+          <div aria-hidden>
+            <div className="flex flex-col gap-3 lg:hidden">
+              {skeletonRows.map((row) => (
+                <div
+                  key={row.id}
+                  className="flex flex-col gap-3 rounded-2xl border border-[color:var(--separator)] bg-white p-4 dark:bg-[#13161b]"
                 >
-                  <TableHeader>
-                    <TableColumn id="date" isRowHeader allowsSorting>
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("bh.colDate")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </TableColumn>
-                    <TableColumn id="room" allowsSorting>
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("bh.colRoom")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </TableColumn>
-                    <TableColumn id="time" allowsSorting>
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("bh.colTime")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </TableColumn>
-                    <TableColumn id="subject" allowsSorting>
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("bh.colSubject")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </TableColumn>
-                    <TableColumn id="status" allowsSorting>
-                      {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {t("bh.colStatus")}
-                        </Table.SortableColumnHeader>
-                      )}
-                    </TableColumn>
-                    <TableColumn id="actions">{t("bh.colActions")}</TableColumn>
-                  </TableHeader>
-                  <TableBody items={pageItems}>
-                  {(b) => (
-                    <TableRow id={b.id}>
-                      <TableCell>{b.date}</TableCell>
+                  <div className="h-4 w-2/3 animate-pulse rounded-full bg-default" />
+                  <div className="h-3 w-1/2 animate-pulse rounded-full bg-default" />
+                  <div className="h-3 w-2/5 animate-pulse rounded-full bg-default" />
+                </div>
+              ))}
+            </div>
+            <Table variant="secondary" className={TABLE_CLASS}>
+              <TableContent aria-label={t("bh.tableLabel")}>
+                <TableHeader>
+                  <TableColumn id="date" isRowHeader>
+                    {t("bh.colDate")}
+                  </TableColumn>
+                  <TableColumn id="room">{t("bh.colRoom")}</TableColumn>
+                  <TableColumn id="time">{t("bh.colTime")}</TableColumn>
+                  <TableColumn id="subject">{t("bh.colSubject")}</TableColumn>
+                  <TableColumn id="status">{t("bh.colStatus")}</TableColumn>
+                  <TableColumn id="actions">{t("bh.colActions")}</TableColumn>
+                </TableHeader>
+                <TableBody items={skeletonRows} dependencies={[rowHeight]}>
+                  {(row) => (
+                    <TableRow id={row.id} style={{ height: rowHeight }}>
                       <TableCell>
+                        <div className="h-3 w-20 animate-pulse rounded-full bg-default" />
+                      </TableCell>
+                      <TableCell>
+                        <div className="h-3 w-28 animate-pulse rounded-full bg-default" />
+                      </TableCell>
+                      <TableCell>
+                        <div className="h-3 w-24 animate-pulse rounded-full bg-default" />
+                      </TableCell>
+                      <TableCell>
+                        <div className="h-3 w-40 animate-pulse rounded-full bg-default" />
+                      </TableCell>
+                      <TableCell>
+                        <div className="h-5 w-16 animate-pulse rounded-full bg-default" />
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <div className="size-8 animate-pulse rounded-full bg-default" />
+                          <div className="size-8 animate-pulse rounded-full bg-default" />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </TableBody>
+              </TableContent>
+            </Table>
+          </div>
+        ) : total === 0 ? (
+          <EmptyState className="flex h-full flex-col items-center justify-center gap-1 py-0 text-center">
+            <Magnifier
+              width={28}
+              height={28}
+              className="mb-2 text-[#a4a7ae] dark:text-[#94979c]"
+            />
+            <p className="text-base font-semibold text-[#181d27] dark:text-[#f7f7f7]">
+              {t(
+                needsOlder
+                  ? "bh.loading"
+                  : bookings.length > 0
+                    ? "bh.noResults"
+                    : error
+                      ? "bh.loadFailed"
+                      : "bh.noBookings",
+              )}
+            </p>
+            {bookings.length > 0 && !needsOlder && (
+              <Button
+                size="sm"
+                variant="tertiary"
+                className="mt-2 rounded-full"
+                onPress={() => {
+                  changeQuery("");
+                  changeTab("all");
+                }}
+              >
+                {t("bh.showAll")}
+              </Button>
+            )}
+          </EmptyState>
+        ) : (
+          <>
+            <div className="flex flex-col gap-3 lg:hidden">
+              {pageItems.map((b) => (
+                <BookingCard
+                  key={b.id}
+                  booking={b}
+                  t={t}
+                  onEdit={() => setEditing(b)}
+                  onCancel={() => {
+                    setCancelError(null);
+                    setCanceling(b);
+                  }}
+                />
+              ))}
+            </div>
+
+            <Table variant="secondary" className={TABLE_CLASS}>
+              <TableContent
+                aria-label={t("bh.tableLabel")}
+                sortDescriptor={sortDescriptor}
+                onSortChange={handleSortChange}
+              >
+                <TableHeader>
+                  <TableColumn id="date" isRowHeader allowsSorting>
+                    {({ sortDirection }) => (
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>
+                        {t("bh.colDate")}
+                      </Table.SortableColumnHeader>
+                    )}
+                  </TableColumn>
+                  <TableColumn id="room" allowsSorting>
+                    {({ sortDirection }) => (
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>
+                        {t("bh.colRoom")}
+                      </Table.SortableColumnHeader>
+                    )}
+                  </TableColumn>
+                  <TableColumn id="time" allowsSorting>
+                    {({ sortDirection }) => (
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>
+                        {t("bh.colTime")}
+                      </Table.SortableColumnHeader>
+                    )}
+                  </TableColumn>
+                  <TableColumn id="subject" allowsSorting>
+                    {({ sortDirection }) => (
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>
+                        {t("bh.colSubject")}
+                      </Table.SortableColumnHeader>
+                    )}
+                  </TableColumn>
+                  <TableColumn id="status" allowsSorting>
+                    {({ sortDirection }) => (
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>
+                        {t("bh.colStatus")}
+                      </Table.SortableColumnHeader>
+                    )}
+                  </TableColumn>
+                  <TableColumn id="actions">{t("bh.colActions")}</TableColumn>
+                </TableHeader>
+                {/* Rows are cached per item; dependencies re-render them. */}
+                <TableBody items={pageItems} dependencies={[rowHeight, t]}>
+                  {(b) => (
+                    <TableRow id={b.id} style={{ height: rowHeight }}>
+                      <TableCell className="whitespace-nowrap tabular-nums">
+                        {formatDate(b.date, t)}
+                      </TableCell>
+                      <TableCell className="max-w-[150px] truncate xl:max-w-[240px]">
                         {roomFlag(b.room_name) && (
                           <span className="mr-2">{roomFlag(b.room_name)}</span>
                         )}
                         {b.room_name || b.room_email}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">
                         {b.start_time} – {b.end_time}
                       </TableCell>
-                      <TableCell className="max-w-[200px]">
+                      <TableCell className="max-w-[130px] xl:max-w-[240px]">
                         <div className="flex items-center gap-1.5">
-                          {bookingIndicators(b, t).map(({ key, Icon, label }) => (
-                            <Tooltip key={key} delay={200}>
-                              <Tooltip.Trigger className="inline-flex shrink-0">
-                                <Icon
-                                  width={16}
-                                  height={16}
-                                  className="text-[#f97316]"
-                                  aria-label={label}
-                                />
-                              </Tooltip.Trigger>
-                              <Tooltip.Content>{label}</Tooltip.Content>
-                            </Tooltip>
-                          ))}
-                          <span className="block truncate" title={b.subject || undefined}>
+                          {bookingIndicators(b, t).map(
+                            ({ key, Icon, label }) => (
+                              <Tooltip key={key} delay={200}>
+                                <Tooltip.Trigger className="inline-flex shrink-0">
+                                  <Icon
+                                    width={16}
+                                    height={16}
+                                    className="text-[#f97316]"
+                                    aria-label={label}
+                                  />
+                                </Tooltip.Trigger>
+                                <Tooltip.Content>{label}</Tooltip.Content>
+                              </Tooltip>
+                            ),
+                          )}
+                          <span
+                            className="block truncate"
+                            title={b.subject || undefined}
+                          >
                             {b.subject || "—"}
                           </span>
                         </div>
@@ -837,7 +919,7 @@ export function BookingHistory() {
                           size="sm"
                           variant="soft"
                           color={STATUS_COLOR[b.status] ?? "warning"}
-                          className={STATUS_CHIP_CLASS[b.status]}
+                          className={`whitespace-nowrap ${STATUS_CHIP_CLASS[b.status] ?? ""}`}
                         >
                           {STATUS_LABEL_KEY[b.status]
                             ? t(STATUS_LABEL_KEY[b.status])
@@ -848,115 +930,119 @@ export function BookingHistory() {
                         {(() => {
                           const actionsDisabled = bookingActionsDisabled(b);
                           return (
-                        <div className="flex items-center gap-1">
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="ghost"
-                            aria-label={t("bh.editBooking")}
-                            className="rounded-full"
-                            isDisabled={actionsDisabled}
-                            onPress={() => setEditing(b)}
-                          >
-                            <Pencil width={16} height={16} />
-                          </Button>
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            variant="ghost"
-                            aria-label={t("bh.cancelBooking")}
-                            className="rounded-full text-danger"
-                            isDisabled={actionsDisabled}
-                            onPress={() => {
-                              setCancelError(null);
-                              setCanceling(b);
-                            }}
-                          >
-                            <Ban width={16} height={16} />
-                          </Button>
-                        </div>
+                            <div className="flex items-center gap-1">
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="ghost"
+                                aria-label={t("bh.editBooking")}
+                                className="rounded-full"
+                                isDisabled={actionsDisabled}
+                                onPress={() => setEditing(b)}
+                              >
+                                <Pencil width={16} height={16} />
+                              </Button>
+                              <Button
+                                isIconOnly
+                                size="sm"
+                                variant="ghost"
+                                aria-label={t("bh.cancelBooking")}
+                                className="rounded-full text-danger"
+                                isDisabled={actionsDisabled}
+                                onPress={() => {
+                                  setCancelError(null);
+                                  setCanceling(b);
+                                }}
+                              >
+                                <Ban width={16} height={16} />
+                              </Button>
+                            </div>
                           );
                         })()}
                       </TableCell>
                     </TableRow>
                   )}
-                  </TableBody>
-                </TableContent>
-              </Table>
-            </div>
-          )}
+                </TableBody>
+              </TableContent>
+            </Table>
+          </>
+        )}
+      </div>
 
-          {/* Pagination bar — the Pagination root is the full-width row (summary left, content right). */}
-          <Pagination>
-            <Pagination.Summary>
-              <div className="flex items-center gap-2 text-sm text-[#71717a] dark:text-[#94979c]">
-                <span>{t("bh.showing")}</span>
-                <Select
-                  aria-label={t("bh.rowsPerPage")}
-                  variant="secondary"
-                  selectedKey={String(pageSize)}
-                  onSelectionChange={(k) => setPageSize(Number(k))}
-                >
-                  <Select.Trigger className="min-w-[72px]">
-                    <Select.Value />
-                    <Select.Indicator />
-                  </Select.Trigger>
-                  <Select.Popover>
-                    <ListBox>
-                      {PAGE_SIZE_OPTS.map((o) => (
-                        <ListBoxItem key={o.value} id={o.value}>
-                          {o.label}
-                        </ListBoxItem>
-                      ))}
-                    </ListBox>
-                  </Select.Popover>
-                </Select>
-                <span>
-                  {t("bh.resultsRange", {
-                    start: rangeStart,
-                    end: rangeEnd,
-                    total,
-                  })}
-                </span>
-              </div>
-            </Pagination.Summary>
-            <Pagination.Content>
-                <Pagination.Item>
-                  <Pagination.Previous
-                    onPress={() => setPage((p) => Math.max(1, p - 1))}
-                    isDisabled={safePage <= 1}
+      {/* Keeps its space while hidden: the page size depends on the list height. */}
+      <Pagination className={total === 0 ? "invisible" : undefined}>
+        <Pagination.Summary>
+          <div className="flex items-center gap-2 whitespace-nowrap text-sm text-[#71717a] dark:text-[#94979c]">
+            <span>{t("bh.showing")}</span>
+            <Select
+              aria-label={t("bh.rowsPerPage")}
+              variant="secondary"
+              selectedKey={fitsScreen ? "auto" : String(chosenSize)}
+              onSelectionChange={(k) =>
+                setChosenSize(k === "auto" ? null : Number(k))
+              }
+            >
+              <Select.Trigger className="min-w-[72px]">
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox>
+                  <ListBoxItem id="auto">{t("bh.pageSizeAuto")}</ListBoxItem>
+                  {PAGE_SIZE_OPTS.filter((n) => n > fit.rows).map((n) => (
+                    <ListBoxItem key={n} id={String(n)}>
+                      {String(n)}
+                    </ListBoxItem>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+            <span>
+              {t("bh.resultsRange", {
+                start: startIdx + 1,
+                end: rangeEnd,
+                total: hasMore && tab !== "upcoming" ? `${total}+` : total,
+              })}
+            </span>
+          </div>
+        </Pagination.Summary>
+        {totalPages > 1 && (
+          <Pagination.Content>
+            <Pagination.Item>
+              <Pagination.Previous
+                onPress={() => goToPage(safePage - 1)}
+                isDisabled={safePage <= 1}
+              >
+                <Pagination.PreviousIcon />
+                {t("bh.previous")}
+              </Pagination.Previous>
+            </Pagination.Item>
+            {pageList(safePage, totalPages).map((p, i) => (
+              <Pagination.Item key={`${p}-${i}`}>
+                {p === "…" ? (
+                  <Pagination.Ellipsis />
+                ) : (
+                  <Pagination.Link
+                    isActive={p === safePage}
+                    onPress={() => goToPage(p)}
                   >
-                    <Pagination.PreviousIcon />
-                    {t("bh.previous")}
-                  </Pagination.Previous>
-                </Pagination.Item>
-                {pageList(safePage, totalPages).map((p, i) => (
-                  <Pagination.Item key={`${p}-${i}`}>
-                    {p === "…" ? (
-                      <Pagination.Ellipsis />
-                    ) : (
-                      <Pagination.Link
-                        isActive={p === safePage}
-                        onPress={() => setPage(p)}
-                      >
-                        {p}
-                      </Pagination.Link>
-                    )}
-                  </Pagination.Item>
-                ))}
-                <Pagination.Item>
-                  <Pagination.Next
-                    onPress={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    isDisabled={safePage >= totalPages}
-                  >
-                    {t("bh.next")}
-                    <Pagination.NextIcon />
-                  </Pagination.Next>
-                </Pagination.Item>
-              </Pagination.Content>
-            </Pagination>
-        </>
-      )}
+                    {p}
+                  </Pagination.Link>
+                )}
+              </Pagination.Item>
+            ))}
+            <Pagination.Item>
+              <Pagination.Next
+                onPress={() => goToPage(safePage + 1)}
+                isDisabled={safePage >= totalPages}
+              >
+                {t("bh.next")}
+                <Pagination.NextIcon />
+              </Pagination.Next>
+            </Pagination.Item>
+          </Pagination.Content>
+        )}
+      </Pagination>
 
       <EditBookingModal
         isOpen={editing !== null}
@@ -967,48 +1053,15 @@ export function BookingHistory() {
       />
 
       {canceling && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !cancelLoading) setCanceling(null);
-          }}
-        >
-          <div className="flex w-full max-w-[440px] flex-col gap-4 rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#0c0e12]">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-base font-semibold text-default-900">{t("bh.cancelTitle")}</h2>
-              <p className="text-sm text-default-500">
-                {canceling.booking_type === "scheduled"
-                  ? t("bh.cancelScheduledDesc")
-                  : t("bh.cancelInstantDesc")}
-              </p>
-            </div>
-            <div className="rounded-lg bg-default-100 px-3 py-2 text-sm text-default-700">
-              <div className="font-medium">{canceling.room_name || canceling.room_email}</div>
-              <div className="text-default-500">
-                {canceling.date} · {canceling.start_time} – {canceling.end_time}
-              </div>
-            </div>
-            {cancelError && <p className="text-sm text-danger">{cancelError}</p>}
-            <div className="flex items-center justify-center gap-2 pt-2">
-              <Button
-                variant="tertiary"
-                className="flex-1 rounded-full"
-                onPress={() => setCanceling(null)}
-                isDisabled={cancelLoading}
-              >
-                {t("bh.keepBooking")}
-              </Button>
-              <Button
-                variant="danger"
-                className="flex-1 rounded-full"
-                onPress={confirmCancel}
-                isPending={cancelLoading}
-              >
-                {t("bh.cancelBooking")}
-              </Button>
-            </div>
-          </div>
-        </div>
+        <CancelBookingModal
+          booking={canceling}
+          room={roomsByEmail[canceling.room_email.toLowerCase()]}
+          dateLabel={formatDate(canceling.date, t)}
+          loading={cancelLoading}
+          error={cancelError}
+          onClose={() => setCanceling(null)}
+          onConfirm={confirmCancel}
+        />
       )}
     </div>
   );

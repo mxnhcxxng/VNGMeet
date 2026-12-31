@@ -15,7 +15,7 @@ import type {
   UserProfile,
 } from "./api";
 
-const STORE_KEY = "vng-local-data-v2";
+const STORE_KEY = "vng-local-data-v3";
 const EMAIL = "cuongdm4@vng.com.vn";
 const SLOT_MINUTES = 30;
 // Days past this offset aren't open for instant booking yet.
@@ -196,6 +196,32 @@ const CHATS: { title: string; at: string; ask: string; reply: string }[] = [
   },
 ];
 
+// Fills the booking history up to 20 rows, mostly past meetings.
+const OTHER_BOOKINGS: [
+  room: string,
+  date: string,
+  start: string,
+  end: string,
+  subject: string,
+  extra?: Partial<Booking>,
+][] = [
+  ["Yale", "2026-12-23", "08:00", "09:00", "Daily standup", { status: "ongoing" }],
+  ["Tokyo", "2026-12-25", "08:00", "09:00", "Chốt kế hoạch quý 1", { status: "ok", created_at: "2026-12-22T09:00:00+07:00" }],
+  ["Sydney", "2026-12-31", "08:00", "09:00", "Tổng kết cuối năm", { status: "success", created_at: "2026-12-22T09:05:00+07:00" }],
+  ["Jakarta", "2026-12-22", "14:00", "15:30", "Sprint planning"],
+  ["Nairobi", "2026-12-22", "09:00", "10:00", "Phỏng vấn ứng viên", { method: "chatbot" }],
+  ["San Francisco", "2026-12-21", "10:00", "11:30", "Demo sản phẩm với đối tác thanh toán", { booking_type: "scout" }],
+  ["Berlin", "2026-12-18", "15:00", "15:30", "1:1 với quản lý"],
+  ["Las Vegas", "2026-12-17", "13:30", "15:00", "Workshop thiết kế", { booking_type: "scheduled" }],
+  ["Silicon Valley", "2026-12-16", "09:30", "10:30", "Đồng bộ dự án"],
+  ["Beijing", "2026-12-15", "16:00", "17:00", "Họp với khách hàng", { status: "failed", booking_type: "scheduled" }],
+  ["Helsinki", "2026-12-14", "09:00", "10:00", "Họp team đầu tuần"],
+  ["Lyon", "2026-12-11", "14:00", "16:00", "Retro sprint", { method: "chatbot" }],
+  ["Tel Aviv", "2026-12-10", "11:00", "12:00", "Review ngân sách", { status: "canceled" }],
+  ["Shenzhen", "2026-12-08", "10:00", "11:00", "Đào tạo nội bộ", { booking_type: "scout" }],
+  ["Amsterdam", "2026-12-07", "15:00", "16:00", "Phỏng vấn ứng viên"],
+];
+
 function seed(): Store {
   const threads = CHATS.map((c, i) => ({
     id: `local-chat-${i + 1}`,
@@ -225,6 +251,13 @@ function seed(): Store {
       booking("local-b3", "Helsinki", "2027-01-07", "10:00", "11:00", "Kick-off đầu năm", CHATS[2].at, { booking_type: "scheduled", status: "pending" }),
       booking("local-b4", "Cornell", "2026-12-30", "12:00", "13:00", "Review thiết kế", CHATS[3].at),
       booking("local-b5", "Singapore", "2026-12-24", "16:00", "17:00", "Họp nhóm", CHATS[4].at, { status: "canceled" }),
+      ...OTHER_BOOKINGS.map(([room, date, start, end, subject, extra], i) =>
+        booking(`local-b${i + 6}`, room, date, start, end, subject, `${date}T07:30:00+07:00`, {
+          method: "manual",
+          status: "finished",
+          ...extra,
+        }),
+      ),
     ],
     scouts: [
       {
@@ -415,8 +448,13 @@ function handle(method: string, url: URL, body: any): unknown {
       const dir = url.searchParams.get("order") === "asc" ? 1 : -1;
       const sortKey = (b: Booking) =>
         key === "date" ? `${b.date} ${b.start_time}` : new Date(b.created_at).toISOString();
+      const limit = Number(url.searchParams.get("limit")) || 200;
+      const offset = Number(url.searchParams.get("offset")) || 0;
       return {
-        bookings: [...s.bookings].sort((a, b) => dir * sortKey(a).localeCompare(sortKey(b))),
+        bookings: [...s.bookings]
+          .sort((a, b) => dir * sortKey(a).localeCompare(sortKey(b)))
+          .slice(offset, offset + limit),
+        has_more: s.bookings.length > offset + limit,
       };
     }
     case "POST /api/bookings": {
